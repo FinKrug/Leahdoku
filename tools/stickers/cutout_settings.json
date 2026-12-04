@@ -1,0 +1,127 @@
+{
+ "hamster_tongue": {
+  "file": "hamster_tongue.jpg",
+  "method": "lineart",
+  "crop": [
+   14,
+   52,
+   722,
+   646
+  ],
+  "thresh": 200,
+  "dilate": 3,
+  "tighten": 1
+ },
+ "hamster_blush_smile": {
+  "file": "hamster_blush_smile.jpg",
+  "method": "lineart"
+ },
+ "hamster_screaming": {
+  "file": "hamster_screaming.jpg",
+  "method": "lineart"
+ },
+ "hamster_smirk": {
+  "file": "hamster_smirk.jpg",
+  "method": "lineart",
+  "crop": [
+   0,
+   0,
+   522,
+   593
+  ]
+ },
+ "hamster_real_bow": {
+  "file": "hamster_real_bow.jpg",
+  "method": "grabcut",
+  "rect": [
+   120,
+   240,
+   660,
+   806
+  ],
+  "iters": 12
+ },
+ "hamster_tutu_wand": {
+  "file": "hamster_tutu_wand.jpg",
+  "method": "lineart"
+ },
+ "hamster_unicorn_rainbow": {
+  "file": "hamster_unicorn_rainbow.jpg",
+  "method": "grabcut",
+  "rect": [
+   110,
+   50,
+   720,
+   690
+  ]
+ },
+ "hamster_glasses": {
+  "file": "hamster_glasses.jpg",
+  "method": "lineart",
+  "crop": [
+   0,
+   380,
+   736,
+   918
+  ]
+ },
+ "hamster_pajamas_candle": {
+  "file": "hamster_pajamas_candle.jpg",
+  "method": "lineart"
+ },
+ "hamster_batman": {
+  "file": "hamster_batman.jpg",
+  "method": "lineart",
+  "left": 1.0,
+  "sat": 60,
+  "bottom_x": [
+   0,
+   0.1
+  ]
+ },
+ "hamster_kissy_lashes": {
+  "file": "hamster_kissy_lashes.png",
+  "method": "lineart",
+  "dilate": 5,
+  "tighten": 3,
+  "sides": 0.45
+ },
+ "hamster_laughing": {
+  "file": "hamster_laughing.png",
+  "method": "lineart"
+ },
+ "hamster_lollipop_hat": {
+  "file": "hamster_lollipop_hat.png",
+  "method": "darkbg"
+ },
+ "hamster_pink_cloud": {
+  "file": "hamster_pink_cloud.png",
+  "method": "lineart",
+  "sat": 40
+ },
+ "chiikawa": {
+  "file": "chiikawa.png",
+  "method": "lineart",
+  "thresh": 110,
+  "dilate": 12,
+  "bottom": true,
+  "sides": 1.0,
+  "tighten": 10
+ },
+ "usagi": {
+  "file": "usagi.jpg",
+  "method": "lineart",
+  "bottom": true,
+  "sides": 1.0,
+  "dilate": 8,
+  "tighten": 6
+ },
+ "hachiware": {
+  "file": "hachiware.jpg",
+  "method": "lineart",
+  "bottom": true,
+  "sides": 1.0,
+  "dilate": 6,
+  "tighten": 4
+ }
+}
