@@ -51,7 +51,7 @@ Leahdoku/
 
 ## Characters
 
-**Upload from `assets/characters/ready/`.** It holds all 31 pieces as sticker-style 512x512 PNGs: the background cut away, a white outline with a thin gray rim, and a soft shadow. `ready-preview.png` shows them on colored tiles. In Roblox, show each one in an ImageLabel with `ScaleType = Fit` so the whole character fits its tile. To add more characters later, see `tools/stickers/README.md`.
+**Upload from `assets/characters/ready/`.** It holds all 27 uploaded pieces as sticker-style 512x512 PNGs: the background cut away, a white outline with a thin gray rim, and a soft shadow. `ready-preview.png` shows them on colored tiles. In Roblox, show each one in an ImageLabel with `ScaleType = Fit` so the whole character fits its tile. To add more characters later, see `tools/stickers/README.md`.
 
 Upload images in Studio with **Asset Manager > Bulk Import**. Roblox moderates every image, and a rejection can put a warning on your account, so:
 
@@ -59,12 +59,11 @@ Upload images in Studio with **Asset Manager > Bulk Import**. Roblox moderates e
 - Do it early (this week), not right before Christmas.
 - Keep every original file in `assets/`.
 
-`assets/characters/leah-stickers/`: Leah's 14 favorite iPhone stickers, converted to transparent 320x320 PNGs.
+`assets/characters/leah-stickers/`: 10 of Leah's favorite iPhone stickers, converted to transparent 320x320 PNGs. The four photos of real people (02, 10, 13, 14) were moved to `not-for-roblox/`: Roblox forbids photos of real people (sticker_13 got the account a warning). Finley and Leah appear as their Roblox avatar headshots instead.
 
 | File | What it is | Roblox risk |
 | --- | --- | --- |
 | sticker_01 | Buck-tooth emoji face | Low |
-| sticker_02 | Photo of a real woman | High, real person's photo: upload last |
 | sticker_03 | Animated purple alien character | Medium, movie character |
 | sticker_04 | Chihuahua photo | Low |
 | sticker_05 | Animated donkey | Medium, movie character |
@@ -72,11 +71,8 @@ Upload images in Studio with **Asset Manager > Bulk Import**. Roblox moderates e
 | sticker_07 | Animated donkey | Medium, movie character |
 | sticker_08 | Monkey in a princess dress | Low |
 | sticker_09 | Roblox avatar | Low |
-| sticker_10 | Realistic girl with red hair | High if it's a real person: upload last |
 | sticker_11 | Red echidna (movie character) | Medium, movie character |
 | sticker_12 | Animated donkey (scene crop) | Medium, movie character |
-| sticker_13 | Photo of a real person | High, real person's photo: upload last |
-| sticker_14 | Photo of a real person | High, real person's photo: upload last |
 
 `assets/characters/hamsters/`: the meme hamsters. They're simple drawings, so they're the safest uploads. `from-screenshots/` holds the four Pinterest screenshots with the buttons cropped off. Swap them for the original images if you find them.
 

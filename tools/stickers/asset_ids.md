@@ -33,4 +33,6 @@ Use them as `rbxassetid://<ID>` in an ImageLabel.
 | sticker_11 | 134485583048177 |
 | sticker_12 | 116192630440651 |
 
-Not uploaded yet (photos of real people, upload once the rest are approved): sticker_02, sticker_10, sticker_13, sticker_14.
+Removed from the set: sticker_02, sticker_10, sticker_13, sticker_14 (photos of real people). Roblox doesn't allow them; sticker_13 got the account a warning on Dec 4, 2026. The originals are in `assets/characters/not-for-roblox/` and are not used in the game.
+
+You and Leah appear as pieces through your Roblox avatar headshots instead (loaded in-game with `Players:GetUserThumbnailAsync`, nothing uploaded): detonator_707 and 505Leah.
