@@ -1,0 +1,6 @@
+# Toolchain for this project. Run `rokit install` in this folder after installing Rokit.
+# Run `rokit update` to move to the newest versions.
+[tools]
+rojo = "rojo-rbx/rojo@7.4.4"
+selene = "Kampfkarren/selene@0.27.1"
+stylua = "JohnnyMorganz/StyLua@0.20.0"

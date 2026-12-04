@@ -1,0 +1,17 @@
+# Character art stays on your computer, not on GitHub.
+# It includes other people's art and photos of real people.
+assets/
+
+# Built place files and generated files
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+sourcemap.json
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
