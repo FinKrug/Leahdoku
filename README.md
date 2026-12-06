@@ -2,7 +2,30 @@
 
 A Meowdoku-style logic puzzle on Roblox, made for Leah. Every row, column and colored region gets exactly one piece, and pieces can't touch, not even diagonally. The pieces are her favorite characters, and an infinite mode means she never runs out of puzzles.
 
-Full plan: https://claude.ai/artifact/N2LyvxNchyKx2giagjKa2i
+Only two Roblox accounts can play: Finley (detonator_707) and Leah (505Leah). Anyone else who joins is removed straight away. Progress saves to Roblox, so it carries over between her phone and a computer.
+
+## What's in the game
+
+- **Welcome:** a four-page intro with Finley's note and the rules. It shows once and can be reopened from Settings > How to play.
+- **Home:**
+  - Continue, when a puzzle is in progress.
+  - The daily puzzle.
+  - New puzzle: board size 5 to 10 and Easy / Medium / Hard.
+  - Characters and Settings.
+  - The Us card: both of your avatars side by side, with puzzles solved, best time for the chosen size, and when the other one last played.
+- **Daily puzzle:** one 7×7 a day, the same for both of you; it changes at midnight Central time. After solving it, you see both times.
+- **Live pop-ups:** if you're both playing at the same moment, a little card with the other's avatar pops up when they solve a puzzle.
+- **Puzzle:**
+  - Tap a cell to cycle empty → × → piece. Hold a cell to place a piece. Drag to paint ×s.
+  - Difficulty is the logic needed, not the size. "Hard" means at least one "if a piece went here, that row would have nowhere to go" step. No puzzle ever needs guessing. A big Easy board can take a few seconds to build, so the next one is built quietly in the background while she plays.
+  - Undo and Restart. A timer, and 3 hearts in Classic mode: a piece that breaks a rule costs a heart and glows red.
+  - Solving one shows the time and "New best!". Running out of hearts offers Try again or a new puzzle.
+  - The board saves as she plays, so she can close the app and pick up where she left off.
+- **Characters:** turn characters on or off, and choose how pieces are picked:
+  - Mix: every color gets its own character.
+  - One per board: one random character fills the whole board.
+  - Favorite: always her chosen character.
+- **Settings:** Classic mode (hearts) on or off, auto-cross, sound, haptics.
 
 ## Folder layout
 
@@ -10,71 +33,67 @@ Full plan: https://claude.ai/artifact/N2LyvxNchyKx2giagjKa2i
 Leahdoku/
   default.project.json   Rojo project: maps src/ into Roblox Studio
   rokit.toml             Tool versions (rojo, selene, stylua)
+  docs/ARCHITECTURE.md   How the pieces fit together (save format, remotes, screens)
   src/
-    shared/Engine/       Puzzle engine, pure Luau, no Roblox APIs
-      Rng.luau           Seeded random numbers (same seed = same puzzle)
-      Board.luau         Board types and rule checks
-      Solver.luau        Uniqueness solver and human-logic solver (TODO)
-      Generator.luau     Puzzle generator (TODO)
-    client/              Runs on the player's device: UI, input, haptics
-    server/              Runs on Roblox's servers: saving player data
-  assets/characters/     Character art (kept out of git, see .gitignore)
-    ready/               The 31 finished sticker pieces to upload
-  tools/stickers/        Scripts that made the stickers
+    shared/              Used by both sides
+      Config/            Game.luau, Characters.luau, Theme.luau: the files to edit
+      Engine/            Puzzle generator and solver, pure Luau, no Roblox APIs
+      Save/Schema.luau   Save format, defaults and validation
+      Net.luau           The remote events the client and server talk through
+    server/              Runs on Roblox's servers: allowlist, saving
+    client/              Runs on the player's device
+      Screens/           Welcome, Home, Game, Characters, Settings
+      Game/              Board drawing, input, animations, game rules state
+      Services/          Saving, characters, sound, haptics
+      UI/                Shared buttons, cards, toggles and screen switching
+  tests/                 Tests that run outside Roblox with the Luau CLI
+  tools/stickers/        Scripts that made the sticker pieces, and their asset IDs
+  assets/                Character art (kept out of git, see .gitignore)
 ```
 
-## One-time setup (Windows)
+## Working on it
 
-1. Install **Roblox Studio** and sign in.
-2. Install **VS Code** and open this folder. Accept the recommended extensions (Rojo, Luau LSP, StyLua, Selene).
-3. Install **Rokit** from https://github.com/rojo-rbx/rokit (follow its install instructions), then in this folder run:
-   ```
-   rokit install
-   rojo plugin install
-   ```
-4. In Studio, create a new Baseplate place and save it.
-5. In this folder run `rojo serve`, then in Studio open the Rojo plugin and click **Connect**. Code you edit in VS Code now syncs into Studio live.
+1. In this folder run `rojo serve`.
+2. In Studio, open the Rojo plugin and click **Connect**. Edits in VS Code now sync into Studio live.
+3. Press **Play**. In Studio the allowlist is skipped, and saves go to your own account's real save, so test puzzles count in your stats. The Us card shows Leah's real progress.
 
-## GitHub (you run these)
+To test the live pop-up in Studio: while playing, switch to the **Server** view, paste this into the command bar at the bottom, and press **Run**:
 
-1. On GitHub, create a new **private** repository named `Leahdoku`. Don't add a README, .gitignore or license, since this folder already has them.
-2. In this folder:
-   ```
-   git init -b main
-   git add .
-   git commit -m "Initial Rojo scaffold"
-   git remote add origin https://github.com/FinKrug/Leahdoku.git
-   git push -u origin main
-   ```
+```lua
+game:GetService("MessagingService"):PublishAsync("LeahdokuSolves", {u = 379541433, s = 7, t = 95, f = "medium"})
+```
 
-`assets/` is ignored on purpose. It holds other people's art and photos of real people, so it stays on your computer. Back it up somewhere private, like OneDrive.
+To see the phone layout, stop the game, turn on **Test > Device Simulator**, pick a phone and rotate it to portrait, then press Play.
+
+`src/server/EngineTest.server.luau` stress-tests the puzzle generator inside Studio. Set `RUN_TESTS = true` at its top to run it, and back to `false` before publishing.
+
+## Things only Finley can do
+
+- **Welcome note:** replace `Game.welcomeNote` in `src/shared/Config/Game.luau` with your own words. `\n\n` starts a new paragraph.
+- **Sounds (by Dec 16):**
+  1. Upload each sound in Studio with Asset Manager > Import.
+  2. Right-click it, copy its asset ID, and paste it into `Game.sounds` in the same file, for example `place = "rbxassetid://123456"`.
+  3. A sound left as `""` stays silent.
+- **Thumbnail and icon:** set these for the experience on the Creator Dashboard (create.roblox.com).
+- **Before Christmas:**
+  - Publish from Studio (File > Publish to Roblox).
+  - Make sure the experience is **public**. Otherwise Leah can't join; the allowlist keeps everyone else out.
+  - Join once from a different account to check that it gets kicked.
+- **Getting it onto her phone:** send her the experience link. She taps it once in the Roblox app, then taps the ☆ **Favorite** button, and it stays in her Favorites on the Roblox home screen, so she never has to search for it again.
 
 ## Characters
 
-**Upload from `assets/characters/ready/`.** It holds all 27 uploaded pieces as sticker-style 512x512 PNGs: the background cut away, a white outline with a thin gray rim, and a soft shadow. `ready-preview.png` shows them on colored tiles. In Roblox, show each one in an ImageLabel with `ScaleType = Fit` so the whole character fits its tile. To add more characters later, see `tools/stickers/README.md`.
+To add a character:
 
-Upload images in Studio with **Asset Manager > Bulk Import**. Roblox moderates every image, and a rejection can put a warning on your account, so:
+1. Make its sticker with `tools/stickers/` (see that folder's README).
+2. Upload the PNG with Asset Manager > Import and wait for it to be approved.
+3. Add a line to `src/shared/Config/Characters.luau` with the new asset ID.
 
-- Upload a couple first and wait for them to be approved before uploading the rest.
-- Do it early (this week), not right before Christmas.
-- Keep every original file in `assets/`.
+Never upload photos of real people. Roblox forbids them, and sticker_13 already got the account a warning. Finley and Leah appear as their live Roblox avatar headshots instead (the `userId` entries), which needs no upload.
 
-`assets/characters/leah-stickers/`: 10 of Leah's favorite iPhone stickers, converted to transparent 320x320 PNGs. The four photos of real people (02, 10, 13, 14) were moved to `not-for-roblox/`: Roblox forbids photos of real people (sticker_13 got the account a warning). Finley and Leah appear as their Roblox avatar headshots instead.
+Roblox moderates every image, so upload one or two first and wait for approval before the rest.
 
-| File | What it is | Roblox risk |
-| --- | --- | --- |
-| sticker_01 | Buck-tooth emoji face | Low |
-| sticker_03 | Animated purple alien character | Medium, movie character |
-| sticker_04 | Chihuahua photo | Low |
-| sticker_05 | Animated donkey | Medium, movie character |
-| sticker_06 | Smiling dog photo | Low |
-| sticker_07 | Animated donkey | Medium, movie character |
-| sticker_08 | Monkey in a princess dress | Low |
-| sticker_09 | Roblox avatar | Low |
-| sticker_11 | Red echidna (movie character) | Medium, movie character |
-| sticker_12 | Animated donkey (scene crop) | Medium, movie character |
-
-`assets/characters/hamsters/`: the meme hamsters. They're simple drawings, so they're the safest uploads. `from-screenshots/` holds the four Pinterest screenshots with the buttons cropped off. Swap them for the original images if you find them.
+`assets/` is ignored by git on purpose. It holds other people's art and the original photos, so it stays on your computer. Back it up somewhere private, like OneDrive.
 
 ## Porting note
 

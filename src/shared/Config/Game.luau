@@ -1,0 +1,58 @@
+--!strict
+-- Game-wide settings. Safe to edit.
+
+local Game = {}
+
+-- Only these Roblox accounts can play. Anyone else is removed on join (not in Studio).
+Game.allowedUserIds = {
+	[3236670365] = true, -- detonator_707 (Finley)
+	[379541433] = true, -- 505Leah (Leah)
+}
+
+-- What each player is called in the game (on the Us card and in pop-ups).
+Game.names = {
+	[3236670365] = "Finley",
+	[379541433] = "Leah",
+}
+
+-- The other player for a userId (the game is for exactly two people). Any account that isn't
+-- Leah's (e.g. a Studio test player) gets Leah as its partner.
+local LEAH = 379541433
+local FINLEY = 3236670365
+function Game.partnerOf(userId: number): number
+	return if userId == LEAH then FINLEY else LEAH
+end
+
+-- The daily puzzle: the same board for both players each day.
+Game.dailySize = 7
+Game.dailyDifficulty = "medium"
+
+Game.minSize = 5
+Game.maxSize = 10
+Game.defaultSize = 6
+Game.hearts = 3
+
+Game.autosaveSeconds = 30 -- server writes to DataStore at most this often
+Game.sendDebounceSeconds = 2 -- client batches board saves
+
+Game.longPressSeconds = 0.35
+
+-- Shown once, the first time Leah opens the game. Finley: write your note here.
+Game.welcomeTitle = "Merry Christmas, Leah!"
+Game.welcomeNote = "I made this just for you. Every puzzle is new, every piece is one of your "
+	.. "favorites, and it never runs out. I love you!\n\n- Finley"
+
+-- Sound asset ids ("rbxassetid://123"). Leave "" for silence until the sounds are uploaded.
+Game.sounds = {
+	place = "",
+	mark = "",
+	clear = "",
+	ruleBreak = "",
+	regionFilled = "",
+	solved = "",
+	outOfHearts = "",
+	button = "",
+}
+Game.soundVolume = 0.6
+
+return Game

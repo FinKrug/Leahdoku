@@ -1,10 +1,11 @@
 --!strict
--- Engine self-test. Runs only in Studio, when you press Play.
--- Builds puzzles of every size and checks each one: exactly one answer, the answer follows
--- every rule, and the logic solver finds that same answer without guessing.
--- Set RUN_TESTS to false once you're happy, so it stops filling the Output window.
+-- Engine self-test. Builds puzzles of every size and checks each one: exactly one answer, the
+-- answer follows every rule, and the logic solver finds that same answer without guessing.
+-- The engine has already passed, so this is switched off to keep the Output window clean.
+-- To run it again (e.g. after changing the engine), set RUN_TESTS to true and press Play in
+-- Studio. It never runs in the live game, only in Studio.
 
-local RUN_TESTS = true
+local RUN_TESTS = false
 local SEEDS_PER_SIZE = 5
 
 local RunService = game:GetService("RunService")

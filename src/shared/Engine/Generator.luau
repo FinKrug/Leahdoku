@@ -139,7 +139,13 @@ local function sameAnswer(a: { number }, b: { number }): boolean
 end
 
 -- Moves one cell of the other answer into a neighboring region so that answer stops fitting.
-local function breakAlternative(n: number, reg: { { number } }, cols: { number }, alt: { number }, rng: Rng.Rng): boolean
+local function breakAlternative(
+	n: number,
+	reg: { { number } },
+	cols: { number },
+	alt: { number },
+	rng: Rng.Rng
+): boolean
 	local altRegions: { [number]: boolean } = {}
 	for r = 1, n do
 		altRegions[reg[r][alt[r]]] = true
@@ -220,6 +226,50 @@ function Generator.generate(seed: number, size: number, onAttempt: ((number) -> 
 		end
 	end
 	error(`Generator could not build a {size}x{size} puzzle from seed {seed}`)
+end
+
+local MAX_SEEDS = 400 -- seeds tried by generateFor before settling for the closest puzzle
+local LEVEL = { easy = 1, medium = 2, hard = 3 }
+
+-- Like generate, but keeps trying seeds (seed, seed + step, ...) until the puzzle's difficulty
+-- is `target` ("easy" | "medium" | "hard"; nil means any). Deterministic: the same seed, size
+-- and target always give the same puzzle, and the returned puzzle's `seed` rebuilds it with
+-- plain generate(). If no seed matches within MAX_SEEDS, returns the closest one found.
+-- onAttempt is also called once per seed tried, so the caller can yield or cancel.
+function Generator.generateFor(
+	seed: number,
+	size: number,
+	target: string?,
+	onAttempt: ((number) -> ())?
+): Puzzle
+	local want = if target then LEVEL[target] else nil
+	if want == nil then
+		return Generator.generate(seed, size, onAttempt)
+	end
+	local closest: Puzzle? = nil
+	local closestGap = math.huge
+	for i = 0, MAX_SEEDS - 1 do
+		local s = ((seed - 1 + i * 7919) % 2147483646) + 1
+		local ok, puzzle = pcall(Generator.generate, s, size, onAttempt)
+		if ok then
+			local gap = math.abs((LEVEL[puzzle.difficulty] or 3) - want)
+			if gap == 0 then
+				return puzzle
+			end
+			if gap < closestGap then
+				closest, closestGap = puzzle, gap
+			end
+		elseif string.find(tostring(puzzle), "cancelled", 1, true) then
+			error(puzzle, 0) -- the caller's onAttempt cancelled: stop right away
+		end
+		if onAttempt then
+			onAttempt(-i - 1)
+		end
+	end
+	if closest then
+		return closest
+	end
+	return Generator.generate(seed, size, onAttempt)
 end
 
 return Generator
