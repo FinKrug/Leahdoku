@@ -85,6 +85,52 @@ function Schema.dayKey(now: number): string
 	return os.date("!%Y-%m-%d", math.floor(now) + Schema.DAY_OFFSET_SECONDS) :: string
 end
 
+-- Days since 1970-01-01 for a day key (civil calendar math, no time zones involved).
+function Schema.dayNumber(key: string): number
+	local y = tonumber(string.sub(key, 1, 4)) :: number
+	local m = tonumber(string.sub(key, 6, 7)) :: number
+	local d = tonumber(string.sub(key, 9, 10)) :: number
+	if m <= 2 then
+		y -= 1
+	end
+	local era = y // 400
+	local yoe = y - era * 400
+	local mp = (m + 9) % 12
+	local doy = (153 * mp + 2) // 5 + d - 1
+	local doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+	return era * 146097 + doe - 719468
+end
+
+-- The day key for a day number (inverse of dayNumber).
+function Schema.dayKeyFromNumber(days: number): string
+	return os.date("!%Y-%m-%d", days * 86400) :: string
+end
+
+-- Together streak: how many days in a row BOTH players solved the daily puzzle, counting back
+-- from today. If today isn't finished by both yet, the streak still counts up to yesterday
+-- (it only breaks once a whole day is missed). Returns (streak, bothDoneToday).
+function Schema.togetherStreak(
+	mine: { [string]: number },
+	theirs: { [string]: number },
+	today: string
+): (number, boolean)
+	local day = Schema.dayNumber(today)
+	local bothToday = mine[today] ~= nil and theirs[today] ~= nil
+	if not bothToday then
+		day -= 1
+	end
+	local streak = 0
+	for _ = 1, Schema.MAX_DAILY do
+		local key = Schema.dayKeyFromNumber(day)
+		if mine[key] == nil or theirs[key] == nil then
+			break
+		end
+		streak += 1
+		day -= 1
+	end
+	return streak, bothToday
+end
+
 -- A stable seed for a day key, so both players get the same daily puzzle (FNV-1a hash).
 function Schema.daySeed(key: string): number
 	local h = 2166136261

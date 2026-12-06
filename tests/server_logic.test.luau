@@ -453,4 +453,27 @@ test("summaries carry only stats and daily results", function()
 	check(Schema.sanitizeSummary("x") == nil, "junk -> nil")
 end)
 
+test("day numbers and the together streak", function()
+	check(Schema.dayNumber("1970-01-01") == 0 and Schema.dayNumber("1970-01-02") == 1, "epoch")
+	check(Schema.dayNumber("2024-03-01") - Schema.dayNumber("2024-02-28") == 2, "leap year")
+	check(Schema.dayNumber("2027-01-01") - Schema.dayNumber("2026-12-31") == 1, "new year")
+	for _, key in { "2026-12-25", "2024-02-29", "2000-03-01", "1999-12-31" } do
+		check(Schema.dayKeyFromNumber(Schema.dayNumber(key)) == key, `round trip {key}`)
+	end
+
+	local a = { ["2026-12-23"] = 60, ["2026-12-24"] = 70, ["2026-12-25"] = 80 }
+	local b = { ["2026-12-23"] = 90, ["2026-12-24"] = 95 }
+	local streak, both = Schema.togetherStreak(a, b, "2026-12-25")
+	check(streak == 2 and not both, `today pending: counts to yesterday (got {streak})`)
+	b["2026-12-25"] = 100
+	streak, both = Schema.togetherStreak(a, b, "2026-12-25")
+	check(streak == 3 and both, "both done today")
+	streak = Schema.togetherStreak(a, b, "2026-12-27")
+	check(streak == 0, "a missed day breaks it")
+	b["2026-12-23"] = nil
+	streak = Schema.togetherStreak(a, b, "2026-12-25")
+	check(streak == 2, "a gap stops the count")
+	check(Schema.togetherStreak({}, {}, "2026-12-25") == 0, "empty")
+end)
+
 print(`SERVER LOGIC PASS ({passed} tests)`)

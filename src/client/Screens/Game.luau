@@ -15,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Engine = Shared:WaitForChild("Engine")
 local Generator = require(Engine:WaitForChild("Generator") :: ModuleScript)
+local Hint = require(Engine:WaitForChild("Hint") :: ModuleScript)
 local Schema = require(Shared:WaitForChild("Save"):WaitForChild("Schema") :: ModuleScript)
 local Shapes = require(script.Parent.Parent.UI.Shapes)
 
@@ -240,6 +241,37 @@ function GameScreen.new(app: any)
 	})
 	ui.list(confirmRow, 8, true)
 
+	-- Hint message: floats over the hearts row, just above the board. Tap to dismiss.
+	local hintBanner: TextButton = create("TextButton", {
+		Name = "HintBanner",
+		AutoButtonColor = false,
+		Text = "",
+		BackgroundColor3 = colors.surface,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, TOP_BAR + 2),
+		Size = UDim2.new(1, -24, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Visible = false,
+		ZIndex = 12,
+		Parent = column,
+	})
+	create("UISizeConstraint", { MaxSize = Vector2.new(520, math.huge), Parent = hintBanner })
+	ui.corner(hintBanner, UDim.new(0, 16))
+	local hintStroke = ui.stroke(hintBanner, colors.primary, 2)
+	ui.padding(hintBanner, 10)
+	local hintText: TextLabel = create("TextLabel", {
+		BackgroundTransparency = 1,
+		Text = "",
+		FontFace = theme.fonts.bold,
+		TextSize = theme.textSize.body,
+		TextColor3 = colors.text,
+		TextWrapped = true,
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		ZIndex = 13,
+		Parent = hintBanner,
+	})
+
 	-------------------------------------------------------------------------------------------
 	-- State
 
@@ -261,6 +293,8 @@ function GameScreen.new(app: any)
 		daily = nil :: string?, -- day key when the board is a daily puzzle
 		prefetch = nil :: { size: number, target: string?, puzzle: Generator.Puzzle }?,
 		prefetchJob = nil :: {}?,
+		hintClear = nil :: (() -> ())?, -- removes the hint highlight and message
+		hintsUsed = 0,
 	}
 
 	local screen = { frame = frame }
@@ -325,12 +359,14 @@ function GameScreen.new(app: any)
 	end
 
 	local undoButton: TextButton
+	local hintButton: TextButton
 	local restartButton: TextButton
 
 	local function updateButtons()
 		local session = state.session
 		local playing = session ~= nil and not session.solved and not session.lost
 		setButtonEnabled(undoButton, playing and session ~= nil and session:canUndo())
+		setButtonEnabled(hintButton, playing)
 		setButtonEnabled(restartButton, session ~= nil and not session.solved)
 	end
 
@@ -427,7 +463,80 @@ function GameScreen.new(app: any)
 	local onAction: (Result) -> ()
 	local startNew: (number, string?) -> ()
 
+	local function clearHint()
+		if state.hintClear then
+			state.hintClear()
+			state.hintClear = nil
+		end
+		hintBanner.Visible = false
+	end
+
+	local PLACE_TEXT: { [string]: string } = {
+		row = "This row has only one spot left, so a piece goes here.",
+		column = "This column has only one spot left, so a piece goes here.",
+		region = "This color has only one spot left, so a piece goes here.",
+	}
+
+	-- Works out the next tip for the board as it is now and shows it.
+	local function showHint()
+		local session = state.session
+		local puzzle = state.puzzle
+		local view = state.view
+		if
+			not session
+			or not puzzle
+			or not view
+			or session.solved
+			or session.lost
+			or state.overlay
+		then
+			return
+		end
+		clearHint()
+		local h = Hint.next(puzzle.board, puzzle.solution, function(r: number, c: number): string
+			return session.marks[r][c]
+		end)
+		if not h then
+			return
+		end
+		local text: string
+		local color = colors.good
+		if h.kind == "wrongPiece" then
+			text = "This piece isn't part of the answer. Tap it to take it off."
+			color = colors.bad
+		elseif h.kind == "wrongCross" then
+			text = "A piece belongs under this ×."
+			color = colors.bad
+		elseif h.kind == "place" then
+			local group: string = if type(h.group) == "string" then h.group else "region"
+			text = PLACE_TEXT[group] or PLACE_TEXT.region
+		elseif h.kind == "cross" then
+			color = colors.primary
+			if h.level == 4 then
+				text =
+					"A piece here would leave another row, column or color with no room. Cross it out!"
+			elseif h.level == 3 then
+				text =
+					"These colors are squeezed into the same lines, so these cells can't hold a piece."
+			else
+				text = "A color is squeezed into one line, so these cells can't hold a piece."
+			end
+		else
+			text = "Here's a spot that's part of the answer."
+		end
+		state.hintsUsed += 1
+		state.hintClear = view:highlight(h.cells, color)
+		hintText.Text = text
+		hintStroke.Color = color
+		hintBanner.Visible = true
+		Effects.pop(hintBanner, 0.85)
+		app.haptics:tap()
+	end
+
+	hintBanner.Activated:Connect(clearHint)
+
 	local function cleanupBoard()
+		clearHint()
 		if state.view then
 			state.view:destroy()
 			state.view = nil
@@ -526,6 +635,11 @@ function GameScreen.new(app: any)
 		difficulty: string,
 		daily: string?
 	)
+		local hints = state.hintsUsed
+		local hintNote = if hints == 1
+			then " · 1 hint"
+			elseif hints > 1 then ` · {hints} hints`
+			else ""
 		showOverlay(function(card)
 			ui.label({
 				text = "Solved!",
@@ -537,9 +651,9 @@ function GameScreen.new(app: any)
 				parent = card,
 			})
 			ui.label({
-				text = if daily
+				text = (if daily
 					then `Daily puzzle · {size}×{size}`
-					else `{size}×{size} · {capitalize(difficulty)}`,
+					else `{size}×{size} · {capitalize(difficulty)}`) .. hintNote,
 				size = theme.textSize.body,
 				color = colors.textMuted,
 				layoutOrder = 2,
@@ -699,6 +813,7 @@ function GameScreen.new(app: any)
 		if not session then
 			return
 		end
+		clearHint() -- any move answers (or ignores) the hint
 		if result.heartLost then
 			paintHearts(session, session.hearts + 1)
 		elseif result.kind == "restart" then
@@ -733,6 +848,7 @@ function GameScreen.new(app: any)
 		state.characters = characters
 		state.saveTimer = 0
 		state.lastSecond = -1
+		state.hintsUsed = 0
 		badge.Text = if state.daily
 			then `Daily · {session.size}×{session.size}`
 			else `{session.size}×{session.size} · {capitalize(puzzle.difficulty)}`
@@ -898,7 +1014,7 @@ function GameScreen.new(app: any)
 	undoButton = ui.button({
 		text = "Undo",
 		style = "secondary",
-		width = UDim.new(0.5, -6),
+		width = UDim.new(1 / 3, -8),
 		height = 60,
 		layoutOrder = 1,
 		parent = actions,
@@ -911,12 +1027,22 @@ function GameScreen.new(app: any)
 		end,
 	})
 
+	hintButton = ui.button({
+		text = "Hint",
+		style = "secondary",
+		width = UDim.new(1 / 3, -8),
+		height = 60,
+		layoutOrder = 2,
+		parent = actions,
+		onClick = showHint,
+	})
+
 	restartButton = ui.button({
 		text = "Restart",
 		style = "secondary",
-		width = UDim.new(0.5, -6),
+		width = UDim.new(1 / 3, -8),
 		height = 60,
-		layoutOrder = 2,
+		layoutOrder = 3,
 		parent = actions,
 		onClick = function()
 			local session = state.session

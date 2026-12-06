@@ -679,6 +679,58 @@ function BoardView.celebrate(self: BoardView): number
 	return math.max(duration, 1.1)
 end
 
+-- Hint highlight: a soft pulsing rounded square behind the content of each given cell
+-- ({ { row, col }, ... }). Returns a function that removes it. Sits inside each cell's content
+-- frame, so it follows relayouts and stays under the pieces and ×s.
+function BoardView.highlight(self: BoardView, cells: { { number } }, color: Color3): () -> ()
+	local made: { GuiObject } = {}
+	local tweens: { Tween } = {}
+	for _, pos in cells do
+		local cell = self.cells[(pos[1] - 1) * self.size + pos[2]]
+		if cell then
+			local f = Instance.new("Frame")
+			f.Name = "HintGlow"
+			f.BorderSizePixel = 0
+			f.BackgroundColor3 = color
+			f.BackgroundTransparency = 1
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			f.Position = UDim2.fromScale(0.5, 0.5)
+			f.Size = UDim2.new(1, -4, 1, -4)
+			f.ZIndex = 0
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0.22, 0)
+			corner.Parent = f
+			local stroke = Instance.new("UIStroke")
+			stroke.Color = color
+			stroke.Thickness = 2.5
+			stroke.Transparency = 0.1
+			stroke.Parent = f
+			f.Parent = cell.content
+			table.insert(made, f)
+			local pulse = TweenService:Create(
+				f,
+				TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+				{ BackgroundTransparency = 0.45 }
+			)
+			pulse:Play()
+			table.insert(tweens, pulse)
+		end
+	end
+	local cleared = false
+	return function()
+		if cleared then
+			return
+		end
+		cleared = true
+		for _, t in tweens do
+			t:Cancel()
+		end
+		for _, f in made do
+			f:Destroy()
+		end
+	end
+end
+
 ---------------------------------------------------------------------------------------------
 -- Input
 

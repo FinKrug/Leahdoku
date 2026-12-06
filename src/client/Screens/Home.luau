@@ -210,6 +210,16 @@ function Home.new(app: any)
 			end
 		end,
 	})
+	local dailyStreak = ui.label({
+		text = "",
+		font = theme.fonts.bold,
+		size = theme.textSize.small + 1,
+		color = colors.primary,
+		align = Enum.TextXAlignment.Left,
+		wrap = true,
+		parent = dailyCard,
+		layoutOrder = 5,
+	})
 
 	-- New puzzle.
 	local newCard = ui.card(column, 6)
@@ -468,6 +478,25 @@ function Home.new(app: any)
 		local theirs = if partner and partner.summary then partner.summary.daily[today] else nil
 		local current = data.current
 		local inProgress = current ~= nil and current.daily == today
+
+		-- Together streak: days in a row you've both solved the daily.
+		if partner and partner.summary then
+			local streak, bothToday =
+				Schema.togetherStreak(data.daily, partner.summary.daily, today)
+			dailyStreak.Visible = true
+			if streak == 0 then
+				dailyStreak.Text = "Both solve it today to start a together streak ♥"
+			elseif bothToday then
+				dailyStreak.Text =
+					`Together streak: {streak} {if streak == 1 then "day" else "days"} ♥`
+			else
+				local plural = if streak == 1 then "day" else "days"
+				dailyStreak.Text =
+					`Together streak: {streak} {plural} ♥ Solve today's to keep it going!`
+			end
+		else
+			dailyStreak.Visible = false
+		end
 		if mine then
 			dailyButton.Visible = false
 			local text = `You: {formatTime(mine)}`
