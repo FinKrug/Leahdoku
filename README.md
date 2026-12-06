@@ -75,11 +75,16 @@ To see the phone layout, stop the game, turn on **Test > Device Simulator**, pic
   2. Right-click it, copy its asset ID, and paste it into `Game.sounds` in the same file, for example `place = "rbxassetid://123456"`.
   3. A sound left as `""` stays silent.
 - **Thumbnail and icon:** set these for the experience on the Creator Dashboard (create.roblox.com).
-- **Before Christmas:**
-  - Publish from Studio (File > Publish to Roblox).
-  - Make sure the experience is **public**. Otherwise Leah can't join; the allowlist keeps everyone else out.
-  - Join once from a different account to check that it gets kicked.
-- **Getting it onto her phone:** send her the experience link. She taps it once in the Roblox app, then taps the ☆ **Favorite** button, and it stays in her Favorites on the Roblox home screen, so she never has to search for it again.
+- **Before Christmas:** publish from Studio (File > Publish to Roblox).
+- **Who can get in:** two locks.
+  - The experience's audience is **Limited > Playtesters**. It doesn't show up in search, and only you and early testers can launch it.
+  - The in-game allowlist kicks every account except yours and Leah's. This was tested in Studio with `allowlistInStudio`.
+- **Christmas Eve night:** add Leah yourself. There's a scheduled reminder at 9 PM Mountain on Dec 24.
+  1. In Studio, click the add-person icon at the top right (Manage Collaborators).
+  2. Open **Early testers**, search 505Leah, click her name, then **Save**.
+
+  Roblox notifies her the moment you save, so don't add her any earlier. She'll see a small "preview" watermark in the game. If she can't get in (Roblox can require an age check or a Trusted Friend link for early testers), set the audience to **Public** on the Creator Dashboard instead; the allowlist still keeps everyone else out.
+- **Getting it onto her phone:** send her the game link (Manage Collaborators > Copy game link). She taps it once in the Roblox app, then taps the ☆ **Favorite** button, and it stays in her Favorites on the Roblox home screen, so she never has to search for it again.
 
 ## Characters
 
