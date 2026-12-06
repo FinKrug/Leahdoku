@@ -85,8 +85,12 @@ end
 -- Joining and leaving
 
 local function isAllowed(player: Player): boolean
-	-- Studio test sessions skip the allowlist (test players there have fake ids).
-	return RunService:IsStudio() or GameConfig.allowedUserIds[player.UserId] == true
+	-- Studio test sessions skip the allowlist (test players there have fake ids), unless
+	-- Config.Game.allowlistInStudio is on.
+	if RunService:IsStudio() and not GameConfig.allowlistInStudio then
+		return true
+	end
+	return GameConfig.allowedUserIds[player.UserId] == true
 end
 
 local function onPlayerAdded(player: Player)

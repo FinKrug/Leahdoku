@@ -9,6 +9,11 @@ Game.allowedUserIds = {
 	[379541433] = true, -- 505Leah (Leah)
 }
 
+-- Studio test sessions normally let anyone in (test players have fake ids). Set this to true
+-- to check the allowlist in Studio: Test > Start Test Session with a test player should get
+-- kicked. Leave it false otherwise.
+Game.allowlistInStudio = false
+
 -- What each player is called in the game (on the Us card and in pop-ups).
 Game.names = {
 	[3236670365] = "Finley",
