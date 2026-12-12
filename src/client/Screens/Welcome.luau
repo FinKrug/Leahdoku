@@ -1,6 +1,7 @@
 --!strict
 -- First launch: a note from Finley, then three how-to-play cards with tiny example boards.
 -- Settings reopens it with { fromSettings = true }: it starts at the rules and returns there.
+-- { fromSettings = true, returnTo = "LeahdokuLobby" } does the same but returns to that screen.
 
 local TweenService = game:GetService("TweenService")
 
@@ -41,6 +42,7 @@ function Welcome.new(app: any)
 
 	local bobTweens: { Tween } = {}
 	local fromSettings = false
+	local returnTo = "Settings"
 	local pageIndex = 1
 	local demoToken = 0
 
@@ -293,7 +295,7 @@ function Welcome.new(app: any)
 
 	local function finish()
 		if fromSettings then
-			app.router:show("Settings")
+			app.router:show(returnTo)
 		else
 			app.data:markWelcomeSeen()
 			app.router:show("Home")
@@ -310,7 +312,7 @@ function Welcome.new(app: any)
 			if pageIndex > 1 then
 				showPage(pageIndex - 1)
 			elseif fromSettings then
-				app.router:show("Settings")
+				app.router:show(returnTo)
 			end
 		end,
 	})
@@ -377,6 +379,9 @@ function Welcome.new(app: any)
 
 	function screen.onShow(_self: any, params: any?)
 		fromSettings = type(params) == "table" and params.fromSettings == true
+		returnTo = if type(params) == "table" and type(params.returnTo) == "string"
+			then params.returnTo
+			else "Settings"
 		for _, t in bobTweens do
 			t:Play()
 		end

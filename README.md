@@ -1,20 +1,31 @@
 # Leahdoku
 
-A Meowdoku-style logic puzzle on Roblox, made for Leah. Every row, column and colored region gets exactly one piece, and pieces can't touch, not even diagonally. The pieces are her favorite characters, and an infinite mode means she never runs out of puzzles.
+A little hub of seven daily puzzle games on Roblox, made for Leah, like LinkedIn Games. The first and original one is Leahdoku, a Meowdoku-style logic puzzle: every row, column and colored region gets exactly one piece, and pieces can't touch, not even diagonally. The pieces are her favorite characters.
+
+| Game | What it is |
+| --- | --- |
+| Leahdoku | The original: one piece per row, column and color |
+| Leahdle | Guess the secret five-letter word in six tries |
+| Word hive | Make words from seven letters, always using the center one |
+| Zip | Draw one line through the numbers in order, filling every cell |
+| Connect the pairs | Link each sticker to its twin without crossing lines |
+| Memory match | Flip cards to find the sticker pairs |
+| Same Brain | Five prompts, one answer each: do you two think alike? |
+
+Every game has a daily puzzle that's the same for both of you (it turns over at midnight Central time), its own stats and streaks, and a together streak for days you both played. All but Same Brain have an unlimited mode too.
 
 Only two Roblox accounts can play: Finley (detonator_707) and Leah (505Leah). Anyone else who joins is removed straight away. Progress saves to Roblox, so it carries over between her phone and a computer.
 
 ## What's in the game
 
-- **Welcome:** a four-page intro with Finley's note and the rules. It shows once and can be reopened from Settings > How to play.
-- **Home:**
-  - Continue, when a puzzle is in progress.
-  - The daily puzzle.
-  - New puzzle: board size 5 to 10 and Easy / Medium / Hard.
+- **Welcome:** a four-page intro with Finley's note and Leahdoku's rules. It shows once and can be reopened from Settings or Leahdoku's lobby.
+- **Today (Home):**
+  - The Us card: both of your avatars, how many of today's puzzles each of you has done, and when the other one was last here.
+  - One card per game: its sticker, your result today, the other one's result next to their avatar, and that game's together streak. A finished game gets a ✓ and a soft tint.
   - Characters and Settings.
-  - The Us card: both of your avatars side by side, with puzzles solved, best time for the chosen size, and when the other one last played.
-- **Daily puzzle:** one 7×7 a day, the same for both of you; it changes at midnight Central time. After solving it, you see both times.
-- **Live pop-ups:** if you're both playing at the same moment, a little card with the other's avatar pops up when they solve a puzzle.
+- **Game lobbies:** tap a card. Each game's lobby has today's puzzle (with both results once played), Unlimited, Continue, How to play, Practice and stats. The first visit shows How to play by itself and offers a practice round.
+- **Leahdoku's lobby:** Continue, the daily 7×7 (both times and the together streak), and a new puzzle of any size (5 to 10) and difficulty.
+- **Live pop-ups:** if you're both playing at the same moment, a little card with the other's avatar pops up when they finish something ("Leah finished today's Zip in 1:42! ♥").
 - **Puzzle:**
   - Tap a cell to cycle empty → × → piece. Hold a cell to place a piece. Drag to paint ×s.
   - Difficulty is the logic needed, not the size. "Hard" means at least one "if a piece went here, that row would have nowhere to go" step. No puzzle ever needs guessing. A big Easy board can take a few seconds to build, so the next one is built quietly in the background while she plays.
@@ -34,18 +45,22 @@ Leahdoku/
   default.project.json   Rojo project: maps src/ into Roblox Studio
   rokit.toml             Tool versions (rojo, selene, stylua)
   docs/ARCHITECTURE.md   How the pieces fit together (save format, remotes, screens)
+  docs/GAMES.md          The contract every hub game follows
   src/
     shared/              Used by both sides
-      Config/            Game.luau, Characters.luau, Theme.luau: the files to edit
-      Engine/            Puzzle generator and solver, pure Luau, no Roblox APIs
-      Save/Schema.luau   Save format, defaults and validation
+      Config/            Game.luau, Characters.luau, Theme.luau, Games.luau (the game list)
+      Engine/            Leahdoku's generator and solver, pure Luau, no Roblox APIs
+      Games/             Each hub game's pure logic and save module
+      Save/              Schema.luau (save format, validation), GameSaves.luau (game saves)
       Net.luau           The remote events the client and server talk through
-    server/              Runs on Roblox's servers: allowlist, saving
+    server/              Runs on Roblox's servers: allowlist, saving, game hooks
+      GameServers/       Optional server code per game (Same Brain's text filtering)
     client/              Runs on the player's device
-      Screens/           Welcome, Home, Game, Characters, Settings
+      Screens/           Home (Today), lobbies, Leahdoku's Game, Characters, Settings
+      Screens/Games/     One screen per hub game
       Game/              Board drawing, input, animations, game rules state
       Services/          Saving, characters, sound, haptics
-      UI/                Shared buttons, cards, toggles and screen switching
+      UI/                Buttons, cards, GameShell, HowToPlay, screen switching
   tests/                 Tests that run outside Roblox with the Luau CLI
   tools/stickers/        Scripts that made the sticker pieces, and their asset IDs
   assets/                Character art (kept out of git, see .gitignore)
@@ -65,10 +80,20 @@ game:GetService("MessagingService"):PublishAsync("LeahdokuSolves", {u = 37954143
 
 To see the phone layout, stop the game, turn on **Test > Device Simulator**, pick a phone and rotate it to portrait, then press Play.
 
+For a hub game's pop-up, publish `{u = 379541433, g = "zip", t = 102, d = "2026-12-25", w = true}` instead (`g` is the game id from `Config/Games.luau`; add `sc = 42` for a score).
+
+### Tests and type checks
+
+Outside Studio, with the `luau`, `luau-lsp` and `rojo` command-line tools installed:
+
+- `bash tools/run_tests.sh` runs every test suite (Leahdoku's rules and hints, saving and the server, the games hub's saves, and each game's own tests) and ends with `ALL TESTS PASSED`.
+- `bash tools/typecheck.sh` type-checks everything against the Roblox API. Add a word to filter, e.g. `bash tools/typecheck.sh Home`.
+
 `src/server/EngineTest.server.luau` stress-tests the puzzle generator inside Studio. Set `RUN_TESTS = true` at its top to run it, and back to `false` before publishing.
 
 ## Things only Finley can do
 
+- **Game stickers and order:** each game's card sticker, color and how-to text live in `src/shared/Config/Games.luau`; `icon` can be any character id from `Characters.luau`.
 - **Welcome note:** replace `Game.welcomeNote` in `src/shared/Config/Game.luau` with your own words. `\n\n` starts a new paragraph.
 - **Sounds (by Dec 16):**
   1. Upload each sound in Studio with Asset Manager > Import.

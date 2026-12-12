@@ -20,6 +20,9 @@
 --   (Size 1x1 scale, AnchorPoint and Position 0.5, so it fills and centers in its parent).
 --   The container has attribute FadeParts = true: its transparency lives on the bars.
 --
+-- Shapes.check(color: Color3): Frame
+--   A rounded ✓ built like the cross (two pill bars, FadeParts container that fills its parent).
+--
 -- Shapes.setTransparency(gui: GuiObject, t: number)
 --   Sets how see-through a shape is: GroupTransparency for a CanvasGroup (heart), every bar's
 --   BackgroundTransparency for a FadeParts container (cross). Other GuiObjects get their main
@@ -158,6 +161,36 @@ function Shapes.cross(color: Color3): Frame
 		bar.Rotation = angle
 		corner(bar, UDim.new(1, 0))
 	end
+
+	return box
+end
+
+---------------------------------------------------------------------------------------------
+-- Check
+
+function Shapes.check(color: Color3): Frame
+	local box = Instance.new("Frame")
+	box.Name = "Check"
+	box.BackgroundTransparency = 1
+	box.BorderSizePixel = 0
+	box.AnchorPoint = Vector2.new(0.5, 0.5)
+	box.Position = UDim2.fromScale(0.5, 0.5)
+	box.Size = UDim2.fromScale(1, 1)
+	box:SetAttribute(FADE_PARTS, true)
+	square(box)
+
+	-- Short leg from (0.22, 0.53) down to the joint at (0.42, 0.72), long leg up to (0.79, 0.3).
+	local short = part("Short", box, color)
+	short.Position = UDim2.fromScale(0.32, 0.625)
+	short.Size = UDim2.fromScale(0.34, 0.13)
+	short.Rotation = 45
+	corner(short, UDim.new(1, 0))
+
+	local long = part("Long", box, color)
+	long.Position = UDim2.fromScale(0.605, 0.51)
+	long.Size = UDim2.fromScale(0.62, 0.13)
+	long.Rotation = -48
+	corner(long, UDim.new(1, 0))
 
 	return box
 end

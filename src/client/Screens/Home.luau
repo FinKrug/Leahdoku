@@ -1,32 +1,28 @@
 --!strict
--- Home: title, a warning if progress can't be saved this session, Continue (when a board is in
--- progress), the daily puzzle, new puzzle (size and difficulty chips), Characters and Settings,
--- the Us card (both players' progress side by side), and a stats line. Everything refreshes on
--- every show; the other player's progress is fetched in the background.
+-- Home is the Today hub: title, a warning if progress can't be saved this session, the Us card
+-- (both avatars, how many of today's puzzles each has done), then one card per game in
+-- Config/Games order (sticker, name, my result today, the other player's result today with their
+-- avatar, and that game's together streak), then Characters and Settings. Tapping a card opens
+-- the game's lobby. Everything refreshes on every show; the other player's progress is fetched
+-- in the background. Cards slide in one after another.
 
-local TweenService = game:GetService("TweenService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
-local Schema = require(
-	ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Save"):WaitForChild("Schema") :: ModuleScript
-)
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Schema = require(Shared:WaitForChild("Save"):WaitForChild("Schema") :: ModuleScript)
+local Games = require(Shared:WaitForChild("Config"):WaitForChild("Games") :: ModuleScript)
+
+local GameShell = require(script.Parent.Parent.UI.GameShell)
+local Shapes = require(script.Parent.Parent.UI.Shapes)
+local Effects = require(script.Parent.Parent.Game.Effects)
 
 local Home = {}
 
-local function formatTime(seconds: number): string
-	local s = math.max(0, math.floor(seconds))
-	local h = s // 3600
-	local m = (s % 3600) // 60
-	local sec = s % 60
-	if h > 0 then
-		return string.format("%d:%02d:%02d", h, m, sec)
-	end
-	return string.format("%d:%02d", m, sec)
-end
-
-local function sizeName(n: number): string
-	return string.format("%d×%d", n, n)
-end
+local CARD_HEIGHT = 128
+local PARTNER_MAX_AGE = 10 -- seconds a fetched partner answer is reused
+local STAGGER = 0.05
 
 -- "just now", "5m ago", "3h ago", "2d ago"
 local function ago(seconds: number): string
@@ -41,10 +37,41 @@ local function ago(seconds: number): string
 	return `{s // 86400}d ago`
 end
 
-local DIFFICULTY_NAMES = { easy = "Easy", medium = "Medium", hard = "Hard" }
+-- "Friday, December 25" for a day key.
+local function longDate(key: string): string
+	local t = Schema.dayNumber(key) * 86400
+	local day = tonumber(string.sub(key, 9, 10)) or 1
+	return `{os.date("!%A", t)}, {os.date("!%B", t)} {day}`
+end
 
-local function headshot(userId: number): string
-	return "rbxthumb://type=AvatarHeadShot&id=" .. string.format("%d", userId) .. "&w=150&h=150"
+-- Is today's daily in progress? Leahdoku's board has `daily`; other games' blobs are game-owned,
+-- so this checks the usual names (`daily`, or `day` without an "unlimited" mode).
+local function playingToday(id: string, data: any, today: string): boolean
+	if id == "leahdoku" then
+		return data.current ~= nil and data.current.daily == today
+	end
+	local g = data.games[id]
+	local current = if g then g.current else nil
+	if type(current) ~= "table" or current.mode == "unlimited" or current.practice == true then
+		return false
+	end
+	return current.daily == today or current.day == today
+end
+
+-- A day's result in a few characters: "1:42", "42 points", "18 moves".
+type DayResult = { time: number, won: boolean, score: number? }
+local function short(def: Games.GameDef, result: DayResult): string
+	if not result.won then
+		return "tried"
+	end
+	if def.timeless and result.score == nil then
+		return "played"
+	end
+	if def.scoreLabel and result.score ~= nil then
+		-- Review fix: the shared plural helper ("1 guess", "4 guesses", "1 move", "2 points").
+		return Games.countText(result.score, def.scoreLabel)
+	end
+	return Games.formatTime(result.time)
 end
 
 function Home.new(app: any)
@@ -137,214 +164,10 @@ function Home.new(app: any)
 		layoutOrder = 3,
 	})
 
-	-- Continue.
-	local continueButton = ui.button({
-		text = "",
-		height = 76,
-		layoutOrder = 4,
-		parent = column,
-		onClick = function()
-			app.router:show("Game", { resume = true })
-		end,
-	})
-	create("TextLabel", {
-		BackgroundTransparency = 1,
-		Text = "Continue",
-		FontFace = theme.fonts.heading,
-		TextSize = 26,
-		TextColor3 = colors.primaryText,
-		Position = UDim2.fromOffset(0, 10),
-		Size = UDim2.new(1, 0, 0, 30),
-		Parent = continueButton,
-	})
-	local continueInfo: TextLabel = create("TextLabel", {
-		BackgroundTransparency = 1,
-		Text = "",
-		FontFace = theme.fonts.bold,
-		TextSize = theme.textSize.small + 1,
-		TextColor3 = colors.primaryText,
-		TextTransparency = 0.1,
-		Position = UDim2.fromOffset(0, 42),
-		Size = UDim2.new(1, 0, 0, 20),
-		Parent = continueButton,
-	})
-
-	-- Daily puzzle: the same board for both players each day.
-	local dailyCard = ui.card(column, 5)
-	ui.label({
-		text = "Daily puzzle",
-		font = theme.fonts.heading,
-		size = 24,
-		align = Enum.TextXAlignment.Left,
-		parent = dailyCard,
-		layoutOrder = 1,
-	})
-	local dailyInfo = ui.label({
-		text = "",
-		size = theme.textSize.small,
-		color = colors.textMuted,
-		align = Enum.TextXAlignment.Left,
-		wrap = true,
-		parent = dailyCard,
-		layoutOrder = 2,
-	})
-	local dailyResult = ui.label({
-		text = "",
-		font = theme.fonts.heading,
-		size = 20,
-		align = Enum.TextXAlignment.Left,
-		wrap = true,
-		parent = dailyCard,
-		layoutOrder = 3,
-	})
-	local dailyButton = ui.button({
-		text = "Play today's puzzle",
-		layoutOrder = 4,
-		parent = dailyCard,
-		onClick = function()
-			local current = app.data.data.current
-			if current and current.daily == Schema.dayKey(os.time()) then
-				app.router:show("Game", { resume = true })
-			else
-				app.router:show("Game", { daily = true })
-			end
-		end,
-	})
-	local dailyStreak = ui.label({
-		text = "",
-		font = theme.fonts.bold,
-		size = theme.textSize.small + 1,
-		color = colors.primary,
-		align = Enum.TextXAlignment.Left,
-		wrap = true,
-		parent = dailyCard,
-		layoutOrder = 5,
-	})
-
-	-- New puzzle.
-	local newCard = ui.card(column, 6)
-	ui.label({
-		text = "New puzzle",
-		font = theme.fonts.heading,
-		size = 24,
-		align = Enum.TextXAlignment.Left,
-		parent = newCard,
-		layoutOrder = 1,
-	})
-	ui.label({
-		text = "Board size",
-		size = theme.textSize.small,
-		color = colors.textMuted,
-		align = Enum.TextXAlignment.Left,
-		parent = newCard,
-		layoutOrder = 2,
-	})
-	local chipRow: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 48),
-		LayoutOrder = 3,
-		Parent = newCard,
-	})
-	local gap = 6
-	ui.list(chipRow, gap, true)
-	local sizeCount = config.maxSize - config.minSize + 1
-	local chipOffset = -math.ceil(gap * (sizeCount - 1) / sizeCount)
-
-	local chips: { [number]: any } = {}
-	local selected = config.defaultSize
-	local replaceNote: TextLabel
-	local startButton: TextButton
-	local statsLabel: TextLabel
-	local refresh: () -> ()
-
-	for n = config.minSize, config.maxSize do
-		local chip = ui.chip(tostring(n), function()
-			selected = n
-			app.data:setSettings({ lastSize = n })
-			refresh()
-		end, chipRow)
-		chip.button.Size = UDim2.new(1 / sizeCount, chipOffset, 0, 48)
-		chip.button.LayoutOrder = n
-		chips[n] = chip
-	end
-
-	ui.label({
-		text = "Difficulty",
-		size = theme.textSize.small,
-		color = colors.textMuted,
-		align = Enum.TextXAlignment.Left,
-		parent = newCard,
-		layoutOrder = 4,
-	})
-	local difficultyRow: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 48),
-		LayoutOrder = 5,
-		Parent = newCard,
-	})
-	ui.list(difficultyRow, gap, true)
-	local difficultyChips: { [string]: any } = {}
-	for i, d in Schema.DIFFICULTIES do
-		local chip = ui.chip(DIFFICULTY_NAMES[d] or d, function()
-			app.data:setSettings({ difficulty = d })
-			refresh()
-		end, difficultyRow)
-		chip.button.Size = UDim2.new(1 / 3, -math.ceil(gap * 2 / 3), 0, 48)
-		chip.button.LayoutOrder = i
-		difficultyChips[d] = chip
-	end
-
-	replaceNote = ui.label({
-		text = "This replaces your current puzzle.",
-		size = theme.textSize.small,
-		color = colors.textMuted,
-		wrap = true,
-		parent = newCard,
-		layoutOrder = 6,
-	})
-	startButton = ui.button({
-		text = "Start",
-		layoutOrder = 7,
-		parent = newCard,
-		onClick = function()
-			app.router:show(
-				"Game",
-				{ size = selected, difficulty = app.data.data.settings.difficulty }
-			)
-		end,
-	})
-
-	-- Characters / Settings.
-	local navRow: Frame = create("Frame", {
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 52),
-		LayoutOrder = 7,
-		Parent = column,
-	})
-	ui.list(navRow, 12, true)
-	ui.button({
-		text = "Characters",
-		style = "secondary",
-		width = UDim.new(0.5, -6),
-		layoutOrder = 1,
-		parent = navRow,
-		onClick = function()
-			app.router:show("Characters")
-		end,
-	})
-	ui.button({
-		text = "Settings",
-		style = "secondary",
-		width = UDim.new(0.5, -6),
-		layoutOrder = 2,
-		parent = navRow,
-		onClick = function()
-			app.router:show("Settings")
-		end,
-	})
-
+	------------------------------------------------------------------------------------------
 	-- Us: both players side by side.
-	local usCard = ui.card(column, 8)
+
+	local usCard = ui.card(column, 4)
 	ui.label({
 		text = "Us ♥",
 		font = theme.fonts.heading,
@@ -400,17 +223,243 @@ function Home.new(app: any)
 	end
 	local meSide = makeSide(1)
 	local partnerSide = makeSide(2)
-	local partner: any = nil -- the last answer from app.data:getPartner()
-	local partnerLoading = false
 
-	statsLabel = ui.label({
-		text = "",
+	------------------------------------------------------------------------------------------
+	-- Today: one card per game.
+
+	local todayHeader: Frame = create("Frame", {
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		LayoutOrder = 5,
+		Parent = column,
+	})
+	ui.list(todayHeader, 0)
+	local todayLabel = ui.label({
+		text = "Today",
+		font = theme.fonts.heading,
+		size = 26,
+		align = Enum.TextXAlignment.Left,
+		parent = todayHeader,
+		layoutOrder = 1,
+	})
+	ui.label({
+		text = "Fresh puzzles every midnight (Central time), the same for both of you",
 		size = theme.textSize.small,
 		color = colors.textMuted,
+		align = Enum.TextXAlignment.Left,
 		wrap = true,
-		parent = column,
-		layoutOrder = 9,
+		parent = todayHeader,
+		layoutOrder = 2,
 	})
+
+	type GameCard = {
+		def: Games.GameDef,
+		holder: Frame,
+		card: TextButton,
+		scale: UIScale,
+		stroke: UIStroke,
+		sticker: ImageLabel,
+		doneBadge: Frame,
+		myCheck: Frame,
+		myText: TextLabel,
+		partnerAvatar: ImageLabel,
+		partnerCheck: Frame,
+		partnerText: TextLabel,
+		streak: TextLabel,
+		wasDone: boolean?,
+	}
+
+	local function smallCheck(parent: Instance, order: number, size: number): Frame
+		local dot: Frame = create("Frame", {
+			BackgroundColor3 = colors.good,
+			Size = UDim2.fromOffset(size, size),
+			LayoutOrder = order,
+			Parent = parent,
+		})
+		ui.corner(dot, UDim.new(1, 0))
+		local check = Shapes.check(colors.primaryText)
+		check.Size = UDim2.fromScale(0.82, 0.82)
+		check.Parent = dot
+		return dot
+	end
+
+	local function statusText(parent: Instance, order: number): TextLabel
+		return create("TextLabel", {
+			BackgroundTransparency = 1,
+			Text = "",
+			FontFace = theme.fonts.bold,
+			TextSize = theme.textSize.small,
+			TextColor3 = colors.text,
+			Size = UDim2.fromOffset(0, 24),
+			AutomaticSize = Enum.AutomaticSize.X,
+			LayoutOrder = order,
+			Parent = parent,
+		})
+	end
+
+	local cards: { GameCard } = {}
+	for i, def in Games.list do
+		local holder: Frame = create("Frame", {
+			Name = "Game_" .. def.id,
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, CARD_HEIGHT),
+			LayoutOrder = 10 + i,
+			Parent = column,
+		})
+		local card: TextButton = create("TextButton", {
+			Name = "Card",
+			AutoButtonColor = false,
+			Text = "",
+			BackgroundColor3 = colors.surface,
+			Size = UDim2.fromScale(1, 1),
+			Parent = holder,
+		})
+		ui.corner(card)
+		local accent = GameShell.accent(app, def.id)
+		local stroke = ui.stroke(card, accent, 2)
+		local scale: UIScale = create("UIScale", { Parent = card })
+		ui.addPressEffect(card)
+
+		local badge, sticker = GameShell.iconBadge(app, def.id, 64)
+		badge.Position = UDim2.fromOffset(14, 14)
+		badge.Parent = card
+
+		create("TextLabel", {
+			BackgroundTransparency = 1,
+			Text = def.name,
+			FontFace = theme.fonts.heading,
+			TextSize = 22,
+			TextColor3 = colors.text,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(92, 12),
+			Size = UDim2.new(1, -140, 0, 26),
+			Parent = card,
+		})
+		create("TextLabel", {
+			BackgroundTransparency = 1,
+			Text = def.blurb,
+			FontFace = theme.fonts.body,
+			TextSize = theme.textSize.small,
+			TextColor3 = colors.textMuted,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(92, 38),
+			Size = UDim2.new(1, -104, 0, 18),
+			Parent = card,
+		})
+
+		local doneBadge = smallCheck(card, 0, 30)
+		doneBadge.AnchorPoint = Vector2.new(1, 0)
+		doneBadge.Position = UDim2.new(1, -12, 0, 12)
+
+		local status: Frame = create("Frame", {
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(92, 62),
+			Size = UDim2.new(1, -104, 0, 26),
+			Parent = card,
+		})
+		create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 5),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Parent = status,
+		})
+		local myCheck = smallCheck(status, 1, 18)
+		local myText = statusText(status, 2)
+		create("Frame", {
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(8, 1),
+			LayoutOrder = 3,
+			Parent = status,
+		})
+		local partnerAvatar: ImageLabel = create("ImageLabel", {
+			BackgroundColor3 = colors.backgroundAccent,
+			ScaleType = Enum.ScaleType.Crop,
+			Size = UDim2.fromOffset(24, 24),
+			LayoutOrder = 4,
+			Parent = status,
+		})
+		ui.corner(partnerAvatar, UDim.new(1, 0))
+		ui.stroke(partnerAvatar, accent, 1)
+		local partnerCheck = smallCheck(status, 5, 18)
+		local partnerText = statusText(status, 6)
+
+		local streak: TextLabel = create("TextLabel", {
+			BackgroundTransparency = 1,
+			Text = "",
+			FontFace = theme.fonts.bold,
+			TextSize = theme.textSize.small,
+			TextColor3 = colors.primary,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(92, 94),
+			Size = UDim2.new(1, -104, 0, 20),
+			Parent = card,
+		})
+
+		card.Activated:Connect(function()
+			app.audio:play("button")
+			app.haptics:tap()
+			app.router:show(def.lobby or "GameLobby", { game = def.id })
+		end)
+
+		table.insert(cards, {
+			def = def,
+			holder = holder,
+			card = card,
+			scale = scale,
+			stroke = stroke,
+			sticker = sticker,
+			doneBadge = doneBadge,
+			myCheck = myCheck,
+			myText = myText,
+			partnerAvatar = partnerAvatar,
+			partnerCheck = partnerCheck,
+			partnerText = partnerText,
+			streak = streak,
+			wasDone = nil,
+		})
+	end
+
+	------------------------------------------------------------------------------------------
+	-- Characters / Settings.
+
+	local navRow: Frame = create("Frame", {
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 52),
+		LayoutOrder = 100,
+		Parent = column,
+	})
+	ui.list(navRow, 12, true)
+	ui.button({
+		text = "Characters",
+		style = "secondary",
+		width = UDim.new(0.5, -6),
+		layoutOrder = 1,
+		parent = navRow,
+		onClick = function()
+			app.router:show("Characters")
+		end,
+	})
+	ui.button({
+		text = "Settings",
+		style = "secondary",
+		width = UDim.new(0.5, -6),
+		layoutOrder = 2,
+		parent = navRow,
+		onClick = function()
+			app.router:show("Settings")
+		end,
+	})
+
+	------------------------------------------------------------------------------------------
+	-- Refresh
+
+	local partner: any = nil -- the last answer from app.data:getPartner()
+	local partnerLoading = false
 
 	local function pickStickers()
 		local ids = app.characters:enabledIds()
@@ -425,152 +474,177 @@ function Home.new(app: any)
 		stickers[2].Image = app.characters:imageFor(second)
 	end
 
-	-- One player's lines on the Us card.
-	local function describe(summary: any?, lastSeen: string?): string
-		if summary == nil or summary.solved == 0 then
-			return "No puzzles yet" .. (if lastSeen then "\n" .. lastSeen else "")
+	-- Today's result for a game from a save (mine) or a summary (theirs). Leahdoku stores only a
+	-- time per day; the other games store a Result.
+	local function todaysResult(id: string, source: any, today: string): DayResult?
+		if source == nil then
+			return nil
 		end
-		local lines = { `{summary.solved} solved` }
-		local best = summary.bestTimes[tostring(selected)]
-		table.insert(
-			lines,
-			if best
-				then `Best {sizeName(selected)}: {formatTime(best)}`
-				else `No {sizeName(selected)} yet`
-		)
-		if lastSeen then
-			table.insert(lines, lastSeen)
+		if id == "leahdoku" then
+			local time = source.daily[today]
+			return if time then { time = time, won = true, score = nil } else nil
 		end
-		return table.concat(lines, "\n")
+		local g = source.games[id]
+		return if g then g.daily[today] else nil
 	end
 
-	local function refreshUs()
+	local function countDone(source: any, today: string): number
+		local n = 0
+		for _, def in Games.list do
+			if todaysResult(def.id, source, today) ~= nil then
+				n += 1
+			end
+		end
+		return n
+	end
+
+	local function refreshUs(today: string)
 		local data = app.data.data
-		local localPlayer = game:GetService("Players").LocalPlayer
-		meSide.avatar.Image = headshot(localPlayer.UserId)
+		local localPlayer = Players.LocalPlayer
+		local total = #Games.list
+		meSide.avatar.Image = GameShell.headshot(localPlayer.UserId)
 		meSide.name.Text = config.names[localPlayer.UserId] or "You"
-		local mine = Schema.summarize(data)
-		meSide.lines.Text = describe(mine, nil)
+		local mine = countDone(data, today)
+		meSide.lines.Text = if mine == total
+			then `All {total} done today! ♥`
+			else `{mine} of {total} done today`
 
 		local partnerId = config.partnerOf(localPlayer.UserId)
-		partnerSide.avatar.Image = headshot(partnerId)
+		partnerSide.avatar.Image = GameShell.headshot(partnerId)
 		partnerSide.name.Text = config.names[partnerId] or "Your person"
 		if partner == nil then
 			partnerSide.lines.Text = if partnerLoading then "Loading…" else "Can't see right now"
 			return
 		end
-		local seen: string? = nil
+		local lines = {}
+		local summary = partner.summary
+		if summary then
+			local theirs = countDone(summary, today)
+			table.insert(
+				lines,
+				if theirs == total
+					then `All {total} done today! ♥`
+					else `{theirs} of {total} done today`
+			)
+		else
+			table.insert(lines, "Nothing played yet")
+		end
 		if partner.online then
-			seen = "Playing now ♥"
-		elseif partner.summary and partner.summary.lastSolveAt > 0 then
-			seen = "Last solve " .. ago(os.time() - partner.summary.lastSolveAt)
+			table.insert(lines, "Playing now ♥")
+		elseif partner.savedAt > 0 then
+			table.insert(lines, "Here " .. ago(os.time() - partner.savedAt))
 		end
-		partnerSide.lines.Text = describe(partner.summary, seen)
+		partnerSide.lines.Text = table.concat(lines, "\n")
 	end
 
-	local function refreshDaily()
+	local function refreshCard(c: GameCard, today: string)
+		local def = c.def
+		local id = def.id
 		local data = app.data.data
+		local summary = if partner then partner.summary else nil
+		local mine = todaysResult(id, data, today)
+		local theirs = todaysResult(id, summary, today)
+		local accent = GameShell.accent(app, id)
+		local done = mine ~= nil
+
+		c.card.BackgroundColor3 = if done
+			then accent:Lerp(colors.surface, 0.72)
+			else colors.surface
+		c.stroke.Color = if done then accent:Lerp(colors.good, 0.35) else accent
+		c.stroke.Thickness = if done then 3 else 2
+		c.doneBadge.Visible = done
+		if done and c.wasDone == false then
+			Effects.pop(c.doneBadge, 0.2) -- just finished since the last visit
+		end
+		c.wasDone = done
+
+		c.myCheck.Visible = mine ~= nil and mine.won
+		c.myText.Text = if mine
+			then `You {short(def, mine)}`
+			elseif playingToday(id, data, today) then "You: playing…"
+			else "You: not yet"
+		c.myText.TextColor3 = if mine then colors.text else colors.textMuted
+
+		local localPlayer = Players.LocalPlayer
+		local partnerId = config.partnerOf(localPlayer.UserId)
+		c.partnerAvatar.Image = GameShell.headshot(partnerId)
+		c.partnerCheck.Visible = theirs ~= nil and theirs.won
+		c.partnerText.Text = if theirs
+			then short(def, theirs)
+			elseif partner then "not yet"
+			else "…"
+		c.partnerText.TextColor3 = if theirs then colors.text else colors.textMuted
+
+		-- That game's together streak.
+		if summary == nil then
+			c.streak.Text = ""
+			return
+		end
+		local streak, both
+		if id == "leahdoku" then
+			streak, both = Schema.togetherStreak(data.daily, summary.daily, today)
+		else
+			local myGame = data.games[id]
+			local theirGame = summary.games[id]
+			if myGame == nil or theirGame == nil then
+				c.streak.Text = ""
+				return
+			end
+			streak, both = Schema.togetherGameStreak(myGame.daily, theirGame.daily, today)
+		end
+		if streak == 0 then
+			c.streak.Text = "Play together to start a streak ♥"
+			c.streak.TextColor3 = colors.textMuted
+		else
+			local days = if streak == 1 then "1 day" else `{streak} days`
+			c.streak.Text = if both
+				then `{days} together ♥`
+				else `{days} together ♥ · keep it going!`
+			c.streak.TextColor3 = colors.primary
+		end
+	end
+
+	local function refresh()
 		local today = Schema.dayKey(os.time())
-		local partnerName = if partner then partner.name else "your person"
-		dailyInfo.Text =
-			`Today's {sizeName(config.dailySize)}, the same one for you and {partnerName}.`
-		local mine = data.daily[today]
-		local theirs = if partner and partner.summary then partner.summary.daily[today] else nil
-		local current = data.current
-		local inProgress = current ~= nil and current.daily == today
-
-		-- Together streak: days in a row you've both solved the daily.
-		if partner and partner.summary then
-			local streak, bothToday =
-				Schema.togetherStreak(data.daily, partner.summary.daily, today)
-			dailyStreak.Visible = true
-			if streak == 0 then
-				dailyStreak.Text = "Both solve it today to start a together streak ♥"
-			elseif bothToday then
-				dailyStreak.Text =
-					`Together streak: {streak} {if streak == 1 then "day" else "days"} ♥`
-			else
-				local plural = if streak == 1 then "day" else "days"
-				dailyStreak.Text =
-					`Together streak: {streak} {plural} ♥ Solve today's to keep it going!`
-			end
-		else
-			dailyStreak.Visible = false
-		end
-		if mine then
-			dailyButton.Visible = false
-			local text = `You: {formatTime(mine)}`
-			if partner then
-				text ..= if theirs
-					then `  ·  {partner.name}: {formatTime(theirs)}`
-					else `  ·  {partner.name}: not yet`
-			end
-			dailyResult.Text = text
-			dailyResult.Visible = true
-			dailyInfo.Text = "Done for today! A new one comes at midnight (Central time)."
-		else
-			dailyButton.Visible = true
-			dailyButton.Text = if inProgress
-				then "Continue today's puzzle"
-				else "Play today's puzzle"
-			if current ~= nil and not inProgress then
-				dailyInfo.Text ..= " Starting it replaces your current puzzle."
-			end
-			dailyResult.Visible = theirs ~= nil
-			if theirs and partner then
-				dailyResult.Text = `{partner.name} did it in {formatTime(theirs)}. Your turn!`
-			end
+		saveWarning.Visible = not app.data.canSave
+		todayLabel.Text = "Today · " .. longDate(today)
+		refreshUs(today)
+		for _, c in cards do
+			refreshCard(c, today)
 		end
 	end
 
-	function refresh()
-		local data = app.data.data
-		local current = data.current
-		saveWarning.Visible = not app.data.canSave
-		continueButton.Visible = current ~= nil
-		if current then
-			local what = if current.daily
-				then "Daily " .. sizeName(current.size)
-				else sizeName(current.size)
-			continueInfo.Text = what .. " · " .. formatTime(current.elapsed)
-		end
-		replaceNote.Visible = current ~= nil
-
-		for n, chip in chips do
-			chip.setSelected(n == selected)
-		end
-		for d, chip in difficultyChips do
-			chip.setSelected(d == data.settings.difficulty)
-		end
-		startButton.Text = "Start " .. sizeName(selected)
-		refreshDaily()
-		refreshUs()
-
-		local stats = data.stats
-		local best = stats.bestTimes[tostring(selected)]
-		local bestText = if best
-			then "best " .. sizeName(selected) .. ": " .. formatTime(best)
-			else "no " .. sizeName(selected) .. " solves yet"
-		if stats.solved == 0 then
-			statsLabel.Text = "No puzzles solved yet. Your first one is waiting!"
-		else
-			local plural = if stats.solved == 1 then " puzzle solved · " else " puzzles solved · "
-			statsLabel.Text = tostring(stats.solved) .. plural .. bestText
+	-- Cards slide up and pop in, one after another.
+	local entranceToken = 0
+	local function playEntrance()
+		entranceToken += 1
+		local token = entranceToken
+		for i, c in cards do
+			c.card.Position = UDim2.fromOffset(0, 22)
+			c.scale.Scale = 0.94
+			task.delay((i - 1) * STAGGER, function()
+				if token ~= entranceToken then
+					return
+				end
+				TweenService:Create(c.card, theme.tween.pop, { Position = UDim2.fromOffset(0, 0) })
+					:Play()
+				TweenService:Create(c.scale, theme.tween.pop, { Scale = 1 }):Play()
+			end)
 		end
 	end
 
 	local screen = { frame = frame, shown = false }
 
-	local function fetchPartner()
+	local function fetchPartner(maxAge: number?)
 		if partnerLoading then
 			return
 		end
 		partnerLoading = true
 		if partner == nil then
-			refreshUs()
+			refresh()
 		end
 		task.spawn(function()
-			local answer = app.data:getPartner()
+			local answer = app.data:getPartner(maxAge)
 			partnerLoading = false
 			if answer then
 				partner = answer
@@ -581,30 +655,34 @@ function Home.new(app: any)
 		end)
 	end
 
-	-- The other player just solved something: show it right away.
+	-- The other player just finished something: show it right away.
 	app.data:onPartnerSolved(function()
 		if screen.shown then
-			task.delay(2, fetchPartner) -- give their server a moment to record it
+			task.delay(2, fetchPartner, nil) -- give their server a moment to record it
 		end
 	end)
 
 	function screen.onShow(_self: any, _params: any?)
 		screen.shown = true
-		local last = app.data.data.settings.lastSize
-		selected = math.clamp(last, config.minSize, config.maxSize)
 		refresh()
-		fetchPartner()
+		fetchPartner(PARTNER_MAX_AGE)
 		pickStickers()
 		scroll.CanvasPosition = Vector2.zero
 		for _, t in bobTweens do
 			t:Play()
 		end
+		playEntrance()
 	end
 
 	function screen.onHide(_self: any)
 		screen.shown = false
+		entranceToken += 1
 		for _, t in bobTweens do
 			t:Pause()
+		end
+		for _, c in cards do
+			c.card.Position = UDim2.fromOffset(0, 0)
+			c.scale.Scale = 1
 		end
 	end
 

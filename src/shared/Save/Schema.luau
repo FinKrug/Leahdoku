@@ -1,6 +1,14 @@
 --!strict
 -- Save data shape, defaults and validation. Pure Luau (no Roblox APIs), shared by server
 -- and client. The server runs every payload through these functions before storing it.
+--
+-- Leahdoku's fields (settings, current, stats, recent, daily) are the original version 1
+-- shape. The other hub games live in `games[id]` (see docs/GAMES.md): generic stats and daily
+-- results are cleaned here; each game's own blobs (`current`, `extra`) by its save module,
+-- through GameSaves.
+
+local Games = require(script.Parent.Parent.Config.Games)
+local GameSaves = require(script.Parent.GameSaves)
 
 local Schema = {}
 
@@ -11,6 +19,9 @@ Schema.MAX_RECENT = 50
 Schema.MAX_ID_LENGTH = 64
 Schema.MAX_DAILY = 60 -- daily results kept (newest days)
 Schema.DIFFICULTIES = { "easy", "medium", "hard" }
+Schema.MAX_RESULT_TIME = 360000 -- seconds (100 hours)
+Schema.MAX_SCORE = 1000000
+Schema.MAX_GRID = 64 -- characters in a result's grid string
 -- The daily puzzle changes at midnight US Central time (UTC-6; ignores daylight saving).
 Schema.DAY_OFFSET_SECONDS = -6 * 3600
 
@@ -44,6 +55,36 @@ export type Stats = {
 	solvedBySize: { [string]: number },
 }
 
+-- One finished game of a hub game (any game but Leahdoku).
+export type GameResult = {
+	time: number, -- whole seconds
+	won: boolean, -- false = gave up / failed (e.g. Leahdle out of guesses)
+	score: number?, -- points, moves, guesses... (Config/Games scoreLabel)
+	grid: string?, -- up to 64 chars of [A-Za-z0-9._-] (e.g. Leahdle colors)
+}
+
+export type GameStats = {
+	played: number,
+	won: number,
+	bestTime: number?, -- fastest won game
+	bestScore: number?, -- highest score (lowest for lowerScoreIsBetter games, won only)
+}
+
+export type GameSave = {
+	stats: GameStats,
+	daily: { [string]: GameResult }, -- day key -> first result that day, newest 60 days
+	current: any?, -- the game in progress (the game's <Name>Save.sanitizeCurrent)
+	extra: any?, -- game-owned state (the game's <Name>Save.sanitizeExtra)
+	seenHelp: boolean, -- how-to-play shown once
+}
+
+-- What the other player sees of one hub game.
+export type GameSummary = {
+	stats: GameStats,
+	daily: { [string]: GameResult },
+	public: any?, -- the game's <Name>Save.publicExtra(extra)
+}
+
 export type Data = {
 	version: number,
 	seenWelcome: boolean,
@@ -52,6 +93,7 @@ export type Data = {
 	stats: Stats,
 	recent: { Solve },
 	daily: { [string]: number }, -- day key -> solve time in seconds (first solve that day)
+	games: { [string]: GameSave }, -- every hub game except Leahdoku (Games.saveIds)
 }
 
 -- What one player can see of the other (built by the server from the other's save).
@@ -61,6 +103,7 @@ export type Summary = {
 	solvedBySize: { [string]: number },
 	daily: { [string]: number },
 	lastSolveAt: number,
+	games: { [string]: GameSummary },
 }
 
 local PLAY_STYLES = { classic = true, relaxed = true }
@@ -131,14 +174,73 @@ function Schema.togetherStreak(
 	return streak, bothToday
 end
 
--- A stable seed for a day key, so both players get the same daily puzzle (FNV-1a hash).
-function Schema.daySeed(key: string): number
+-- FNV-1a hash of a string, as a seed in 1..2147483646.
+local function hashSeed(text: string): number
 	local h = 2166136261
-	for i = 1, #key do
-		h = bit32.bxor(h, string.byte(key, i))
+	for i = 1, #text do
+		h = bit32.bxor(h, string.byte(text, i))
 		h = (h * 16777619) % 4294967296
 	end
 	return (h % 2147483646) + 1
+end
+
+-- A stable seed for a day key, so both players get the same daily puzzle (FNV-1a hash).
+function Schema.daySeed(key: string): number
+	return hashSeed(key)
+end
+
+-- The daily seed for a hub game: the same for both players, different for every game and day.
+-- (Leahdoku keeps daySeed.)
+function Schema.gameDaySeed(gameId: string, key: string): number
+	return hashSeed(gameId .. "|" .. key)
+end
+
+-- My streak in one hub game: days in a row with a won daily result, counting back from today.
+-- If today has no result yet, it counts up to yesterday (it only breaks once a day is missed
+-- or lost). Returns (streak, doneToday).
+function Schema.gameStreak(daily: { [string]: GameResult }, today: string): (number, boolean)
+	local day = Schema.dayNumber(today)
+	local todays = daily[today]
+	if todays == nil then
+		day -= 1
+	elseif not todays.won then
+		return 0, true
+	end
+	local streak = 0
+	for _ = 1, Schema.MAX_DAILY do
+		local result = daily[Schema.dayKeyFromNumber(day)]
+		if result == nil or not result.won then
+			break
+		end
+		streak += 1
+		day -= 1
+	end
+	return streak, todays ~= nil
+end
+
+-- Together streak for one hub game: days in a row BOTH players have a daily result (won or
+-- not). Like togetherStreak, today still pending counts up to yesterday.
+-- Returns (streak, bothDoneToday).
+function Schema.togetherGameStreak(
+	mine: { [string]: GameResult },
+	theirs: { [string]: GameResult },
+	today: string
+): (number, boolean)
+	local day = Schema.dayNumber(today)
+	local bothToday = mine[today] ~= nil and theirs[today] ~= nil
+	if not bothToday then
+		day -= 1
+	end
+	local streak = 0
+	for _ = 1, Schema.MAX_DAILY do
+		local key = Schema.dayKeyFromNumber(day)
+		if mine[key] == nil or theirs[key] == nil then
+			break
+		end
+		streak += 1
+		day -= 1
+	end
+	return streak, bothToday
 end
 
 function Schema.defaultSettings(): Settings
@@ -155,6 +257,24 @@ function Schema.defaultSettings(): Settings
 	}
 end
 
+function Schema.defaultGameSave(): GameSave
+	return {
+		stats = { played = 0, won = 0, bestTime = nil, bestScore = nil },
+		daily = {},
+		current = nil,
+		extra = nil,
+		seenHelp = false,
+	}
+end
+
+local function defaultGames(): { [string]: GameSave }
+	local games: { [string]: GameSave } = {}
+	for _, id in Games.saveIds do
+		games[id] = Schema.defaultGameSave()
+	end
+	return games
+end
+
 function Schema.defaults(): Data
 	return {
 		version = Schema.VERSION,
@@ -164,6 +284,7 @@ function Schema.defaults(): Data
 		stats = { solved = 0, bestTimes = {}, solvedBySize = {} },
 		recent = {},
 		daily = {},
+		games = defaultGames(),
 	}
 end
 
@@ -267,6 +388,170 @@ local function sanitizeSolve(raw: any): Solve?
 	return { seed = raw.seed, size = raw.size, time = raw.time, at = at, daily = daily }
 end
 
+------------------------------------------------------------------------------------------------
+-- Hub games
+
+-- A whole number from any number (floored and clamped), or nil for anything else / NaN.
+local function wholeNumber(v: any, lo: number, hi: number): number?
+	if type(v) ~= "number" or v ~= v then
+		return nil
+	end
+	return math.clamp(math.floor(v), lo, hi)
+end
+
+-- Cleans one game result. Returns nil when it can't be used (`won` must be a boolean; a missing
+-- time counts as 0). Fields other than time / won / score / grid are dropped.
+function Schema.sanitizeGameResult(raw: any): GameResult?
+	if type(raw) ~= "table" or type(raw.won) ~= "boolean" then
+		return nil
+	end
+	local time: number? = if raw.time == nil
+		then 0
+		else wholeNumber(raw.time, 0, Schema.MAX_RESULT_TIME)
+	if time == nil then
+		return nil
+	end
+	local grid = raw.grid
+	if
+		type(grid) ~= "string"
+		or #grid == 0
+		or #grid > Schema.MAX_GRID
+		or string.find(grid, "[^%w%._%-]")
+	then
+		grid = nil
+	end
+	return {
+		time = time,
+		won = raw.won,
+		score = wholeNumber(raw.score, 0, Schema.MAX_SCORE),
+		grid = grid,
+	}
+end
+
+local function sanitizeGameStats(raw: any): GameStats
+	local stats: GameStats = { played = 0, won = 0, bestTime = nil, bestScore = nil }
+	if type(raw) ~= "table" then
+		return stats
+	end
+	stats.played = if isInt(raw.played, 0, 1e9) then raw.played else 0
+	stats.won = if isInt(raw.won, 0, 1e9) then raw.won else 0
+	stats.bestTime = if isInt(raw.bestTime, 0, Schema.MAX_RESULT_TIME) then raw.bestTime else nil
+	stats.bestScore = if isInt(raw.bestScore, 0, Schema.MAX_SCORE) then raw.bestScore else nil
+	return stats
+end
+
+-- Keeps valid day keys with valid results, newest Schema.MAX_DAILY days only.
+function Schema.sanitizeGameDaily(raw: any): { [string]: GameResult }
+	local out: { [string]: GameResult } = {}
+	if type(raw) ~= "table" then
+		return out
+	end
+	local keys: { string } = {}
+	local clean: { [string]: GameResult } = {}
+	for k, v in raw do
+		if Schema.isDayKey(k) then
+			local result = Schema.sanitizeGameResult(v)
+			if result then
+				clean[k] = result
+				table.insert(keys, k)
+			end
+		end
+		if #keys > 1000 then
+			break
+		end
+	end
+	table.sort(keys, function(a: string, b: string)
+		return a > b
+	end)
+	for i = 1, math.min(#keys, Schema.MAX_DAILY) do
+		out[keys[i]] = clean[keys[i]]
+	end
+	return out
+end
+
+-- Cleans one stored game save. The game's own blobs go through its save module (a stored blob
+-- is kept as plain data if that module can't load; see GameSaves.restore).
+function Schema.sanitizeGameSave(id: string, raw: any): GameSave
+	local g = Schema.defaultGameSave()
+	if type(raw) ~= "table" then
+		return g
+	end
+	g.stats = sanitizeGameStats(raw.stats)
+	g.daily = Schema.sanitizeGameDaily(raw.daily)
+	g.current = GameSaves.restore("current", id, raw.current)
+	g.extra = GameSaves.restore("extra", id, raw.extra)
+	g.seenHelp = raw.seenHelp == true
+	return g
+end
+
+-- Every registered hub game gets an entry; unknown ids are dropped.
+function Schema.sanitizeGames(raw: any): { [string]: GameSave }
+	local games: { [string]: GameSave } = {}
+	local src = if type(raw) == "table" then raw else {}
+	for _, id in Games.saveIds do
+		games[id] = Schema.sanitizeGameSave(id, src[id])
+	end
+	return games
+end
+
+-- Applies a finished hub game: stats (played +1, won +1 if won, best time if won and faster,
+-- best score if better), the day's result if `raw.daily` is a day key that has none yet (and is
+-- no more than a day ahead of `now`, so a wrong clock can't plant far-future days), and clears
+-- the game in progress. `raw` = { daily = day key?, time, won, score?, grid? }.
+-- Returns (applied, isBest). isBest is about the score for scored games, else the time.
+function Schema.applyGameResult(data: Data, gameId: any, raw: any, now: number): (boolean, boolean)
+	if not Games.usesGameSave(gameId) then
+		return false, false
+	end
+	local result = Schema.sanitizeGameResult(raw)
+	if result == nil then
+		return false, false
+	end
+	local def = Games.byId[gameId]
+	local g = data.games[gameId]
+	if g == nil then
+		g = Schema.defaultGameSave()
+		data.games[gameId] = g
+	end
+	local stats = g.stats
+	stats.played = math.min(stats.played + 1, 1e9)
+	if result.won then
+		stats.won = math.min(stats.won + 1, 1e9)
+	end
+
+	local timeBest = false
+	if result.won and (stats.bestTime == nil or result.time < (stats.bestTime :: number)) then
+		stats.bestTime = result.time
+		timeBest = true
+	end
+	local scoreBest = false
+	local score = result.score
+	if score ~= nil then
+		local best = stats.bestScore
+		if def.lowerScoreIsBetter then
+			scoreBest = result.won and (best == nil or score < best)
+		else
+			scoreBest = best == nil or score > best
+		end
+		if scoreBest then
+			stats.bestScore = score
+		end
+	end
+
+	local day = raw.daily
+	if
+		Schema.isDayKey(day)
+		and g.daily[day] == nil
+		and Schema.dayNumber(day) <= Schema.dayNumber(Schema.dayKey(now)) + 1
+	then
+		g.daily[day] = result
+		g.daily = Schema.sanitizeGameDaily(g.daily)
+	end
+	g.current = nil
+	local isBest = if def.scoreLabel and score ~= nil then scoreBest else timeBest
+	return true, isBest
+end
+
 -- Cleans a whole save (from DataStore, or the client's local copy).
 function Schema.sanitize(raw: any): Data
 	local data = Schema.defaults()
@@ -300,6 +585,7 @@ function Schema.sanitize(raw: any): Data
 		end
 	end
 	data.daily = Schema.sanitizeDaily(raw.daily)
+	data.games = Schema.sanitizeGames(raw.games)
 	return data
 end
 
@@ -328,14 +614,30 @@ function Schema.sanitizeDaily(raw: any): { [string]: number }
 end
 
 -- What the other player gets to see. `lastSolveAt` is 0 when nothing has been solved.
+-- Hub games share their stats, daily results and the game's publicExtra(extra), never
+-- `current` or `extra` themselves.
 function Schema.summarize(data: Data): Summary
 	local last = data.recent[1]
+	local games: { [string]: GameSummary } = {}
+	for _, id in Games.saveIds do
+		local g = data.games[id] or Schema.defaultGameSave()
+		local daily: { [string]: GameResult } = {}
+		for key, result in g.daily do
+			daily[key] = table.clone(result)
+		end
+		games[id] = {
+			stats = table.clone(g.stats),
+			daily = daily,
+			public = GameSaves.publicExtra(id, g.extra),
+		}
+	end
 	return {
 		solved = data.stats.solved,
 		bestTimes = table.clone(data.stats.bestTimes),
 		solvedBySize = table.clone(data.stats.solvedBySize),
 		daily = table.clone(data.daily),
 		lastSolveAt = if last then last.at else 0,
+		games = games,
 	}
 end
 
@@ -345,12 +647,26 @@ function Schema.sanitizeSummary(raw: any): Summary?
 		return nil
 	end
 	local data = Schema.sanitize({ stats = raw, daily = raw.daily })
+	local games: { [string]: GameSummary } = {}
+	local rawGames = if type(raw.games) == "table" then raw.games else {}
+	for _, id in Games.saveIds do
+		local g = rawGames[id]
+		if type(g) ~= "table" then
+			g = {}
+		end
+		games[id] = {
+			stats = sanitizeGameStats(g.stats),
+			daily = Schema.sanitizeGameDaily(g.daily),
+			public = GameSaves.sanitizePublic(id, g.public),
+		}
+	end
 	return {
 		solved = data.stats.solved,
 		bestTimes = data.stats.bestTimes,
 		solvedBySize = data.stats.solvedBySize,
 		daily = data.daily,
 		lastSolveAt = if isInt(raw.lastSolveAt, 0, 4102444800) then raw.lastSolveAt else 0,
+		games = games,
 	}
 end
 

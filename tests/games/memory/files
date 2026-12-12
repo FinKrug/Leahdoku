@@ -1,0 +1,5 @@
+# Modules copied next to the Memory match tests (paths relative to the project folder).
+src/shared/Games/Memory/MemoryDeal.luau
+src/shared/Games/Memory/MemoryRules.luau
+src/shared/Games/Memory/MemorySave.luau
+src/shared/Config/Characters.luau

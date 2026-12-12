@@ -11,6 +11,8 @@
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Schema = require(Shared.Save.Schema)
+local GameSaves = require(Shared.Save.GameSaves)
+local Games = require(Shared.Config.Games)
 
 local Handlers = {}
 
@@ -63,12 +65,109 @@ function Handlers.MarkWelcomeSeen(data: Schema.Data, _payload: any, _now: number
 	return true
 end
 
+------------------------------------------------------------------------------------------------
+-- Hub games (every game except Leahdoku). Every payload is { game = id, ... }; an unknown id,
+-- Leahdoku's id, or a payload that isn't a table is ignored.
+
+-- The game's save for a valid payload, or nil.
+local function gameSaveFor(data: Schema.Data, payload: any): (Schema.GameSave?, string)
+	if type(payload) ~= "table" or not Games.usesGameSave(payload.game) then
+		return nil, ""
+	end
+	local id: string = payload.game
+	local g = data.games[id]
+	if g == nil then
+		g = Schema.defaultGameSave()
+		data.games[id] = g
+	end
+	return g, id
+end
+
+-- SaveGameCurrent({ game, current }): `current = false` clears the game in progress; a table
+-- replaces it after the game's sanitizeCurrent. An unusable blob is ignored (old one kept).
+function Handlers.SaveGameCurrent(data: Schema.Data, payload: any, _now: number): boolean
+	local g, id = gameSaveFor(data, payload)
+	if g == nil then
+		return false
+	end
+	if payload.current == false then
+		local changed = g.current ~= nil
+		g.current = nil
+		return changed
+	end
+	local current = GameSaves.sanitizeCurrent(id, payload.current)
+	if current == nil then
+		return false
+	end
+	g.current = current
+	return true
+end
+
+-- RecordGameResult({ game, daily?, time, won, score?, grid? }): stats, the day's first result,
+-- clears the game in progress (Schema.applyGameResult). Junk results are ignored.
+function Handlers.RecordGameResult(data: Schema.Data, payload: any, now: number): boolean
+	if type(payload) ~= "table" then
+		return false
+	end
+	local applied = Schema.applyGameResult(data, payload.game, payload, now)
+	return applied
+end
+
+-- True when the day named by a RecordGameResult payload (`payload.daily`) already has a result
+-- for that game. Main checks it before and after the handler so the partner's pop-up only says
+-- "today's" for the day's FIRST result (the one that counts), never for a replay whose time
+-- isn't the one stored.
+function Handlers.hasDailyResult(data: Schema.Data, payload: any): boolean
+	if type(payload) ~= "table" or not Games.usesGameSave(payload.game) then
+		return false
+	end
+	if not Schema.isDayKey(payload.daily) then
+		return false
+	end
+	local g = data.games[payload.game]
+	return g ~= nil and g.daily[payload.daily] ~= nil
+end
+
+-- SaveGameExtra({ game, extra }): game-owned state through the game's sanitizeExtra.
+-- `extra = false` clears it. Games without sanitizeExtra store nothing.
+function Handlers.SaveGameExtra(data: Schema.Data, payload: any, _now: number): boolean
+	local g, id = gameSaveFor(data, payload)
+	if g == nil then
+		return false
+	end
+	if payload.extra == false then
+		local changed = g.extra ~= nil
+		g.extra = nil
+		return changed
+	end
+	local extra = GameSaves.sanitizeExtra(id, payload.extra)
+	if extra == nil then
+		return false
+	end
+	g.extra = extra
+	return true
+end
+
+-- MarkGameHelpSeen({ game }): that game's how-to-play has been shown.
+function Handlers.MarkGameHelpSeen(data: Schema.Data, payload: any, _now: number): boolean
+	local g = gameSaveFor(data, payload)
+	if g == nil or g.seenHelp then
+		return false
+	end
+	g.seenHelp = true
+	return true
+end
+
 -- Remote name -> handler. Main.server.luau connects one RemoteEvent per entry.
 Handlers.events = {
 	SaveSettings = Handlers.SaveSettings,
 	SaveCurrent = Handlers.SaveCurrent,
 	RecordSolve = Handlers.RecordSolve,
 	MarkWelcomeSeen = Handlers.MarkWelcomeSeen,
+	SaveGameCurrent = Handlers.SaveGameCurrent,
+	RecordGameResult = Handlers.RecordGameResult,
+	SaveGameExtra = Handlers.SaveGameExtra,
+	MarkGameHelpSeen = Handlers.MarkGameHelpSeen,
 } :: { [string]: Handler }
 
 -- Copies a table and every table inside it. Used so the client (and the DataStore write) get a

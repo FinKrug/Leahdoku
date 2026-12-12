@@ -1,5 +1,6 @@
 --!strict
--- Settings: play style, auto-cross, sound, haptics, and a way back to the how-to-play cards.
+-- Settings: Leahdoku's play style and auto-cross, sound, haptics (all games), and a way back to
+-- Leahdoku's how-to-play cards. (Each hub game has its own How to play in its lobby.)
 
 local Settings = {}
 
@@ -99,7 +100,7 @@ function Settings.new(app: any)
 
 	local playCard = ui.card(column, 2)
 	ui.label({
-		text = "Playing",
+		text = "Leahdoku",
 		font = theme.fonts.heading,
 		size = 22,
 		align = Enum.TextXAlignment.Left,
@@ -142,7 +143,7 @@ function Settings.new(app: any)
 	end)
 
 	ui.button({
-		text = "How to play",
+		text = "How to play Leahdoku",
 		style = "secondary",
 		layoutOrder = 4,
 		parent = column,

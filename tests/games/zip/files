@@ -1,0 +1,8 @@
+# Modules copied next to the Zip tests (paths relative to the project folder).
+src/shared/Games/Zip/ZipRng.luau
+src/shared/Games/Zip/ZipGrid.luau
+src/shared/Games/Zip/ZipPath.luau
+src/shared/Games/Zip/ZipGenerator.luau
+src/shared/Games/Zip/ZipRules.luau
+src/shared/Games/Zip/ZipSave.luau
+src/shared/Save/Schema.luau

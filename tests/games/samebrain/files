@@ -1,0 +1,8 @@
+src/shared/Games/SameBrain/SameBrainLogic.luau
+src/shared/Games/SameBrain/SameBrainPrompts.luau
+src/shared/Games/SameBrain/SameBrainSave.luau
+src/server/GameServers/SameBrainServer.luau
+src/shared/Save/Schema.luau
+src/shared/Save/GameSaves.luau
+src/shared/Config/Games.luau
+src/server/GameServerHooks.luau

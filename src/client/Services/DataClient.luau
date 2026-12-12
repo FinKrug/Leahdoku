@@ -9,6 +9,9 @@
 --
 -- Also: getPartner() asks for the other player's progress, and onPartnerSolved(fn) hears about
 -- their solves while both are playing.
+--
+-- Hub games (docs/GAMES.md): gameSave(id), saveGameCurrent(id, current | false) (debounced),
+-- recordGameResult(id, result) -> isBest, saveGameExtra(id, extra), markGameHelpSeen(id).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -16,6 +19,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net"))
 local Schema = require(Shared:WaitForChild("Save"):WaitForChild("Schema"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("Game"))
+local Games = require(Shared:WaitForChild("Config"):WaitForChild("Games"))
+local GameSaves = require(Shared:WaitForChild("Save"):WaitForChild("GameSaves"))
 
 local REMOTES_TIMEOUT = 20 -- seconds to wait for the server to create its remotes
 local INVOKE_TIMEOUT = 50 -- seconds to wait for one GetData answer (the server waits up to 40)
@@ -37,6 +42,11 @@ export type DataClient = typeof(setmetatable(
 		_pendingCurrent: boolean,
 		_sendScheduled: boolean,
 		_changedLocally: boolean,
+		_pendingGames: { [string]: boolean }, -- game id -> a debounced current is waiting
+		_gameSendScheduled: { [string]: boolean },
+		_partnerCache: { at: number, value: any }?, -- the last good getPartner answer
+		_partnerFetching: boolean,
+		_partnerGen: number, -- bumped by every PartnerSolved (see getPartner)
 	},
 	DataClient
 ))
@@ -109,6 +119,11 @@ function DataClient.new(): DataClient
 		_pendingCurrent = false,
 		_sendScheduled = false,
 		_changedLocally = false,
+		_pendingGames = {},
+		_gameSendScheduled = {},
+		_partnerCache = nil,
+		_partnerFetching = false,
+		_partnerGen = 0,
 	}, DataClient)
 
 	local function adopt(reply: any)
@@ -152,6 +167,11 @@ function DataClient.new(): DataClient
 			if type(payload) ~= "table" then
 				return
 			end
+			local cache = self._partnerCache
+			if cache then
+				cache.at = -math.huge -- stale now: the next getPartner(maxAge) asks again
+			end
+			self._partnerGen += 1
 			for _, fn in self._partnerListeners do
 				task.spawn(fn, payload)
 			end
@@ -234,6 +254,11 @@ function DataClient.flush(self: DataClient)
 	if self._pendingCurrent then
 		self:_sendCurrent()
 	end
+	for id, pending in self._pendingGames do
+		if pending then
+			self:_sendGameCurrent(id)
+		end
+	end
 end
 
 -- extra: { daily = day key?, difficulty = string? } (difficulty is only for the pop-up).
@@ -261,9 +286,172 @@ function DataClient.recordSolve(
 	return isBest
 end
 
+------------------------------------------------------------------------------------------------
+-- Hub games
+
+-- The game's save (stats, daily results, current, extra, seenHelp). Always a table: defaults
+-- for a game with nothing saved yet. Treat it as read-only; change it through the calls below.
+function DataClient.gameSave(self: DataClient, id: string): Schema.GameSave
+	local g = self.data.games[id]
+	if g == nil then
+		g = Schema.defaultGameSave()
+		if Games.usesGameSave(id) then
+			self.data.games[id] = g
+		end
+	end
+	return g
+end
+
+function DataClient._sendGameCurrent(self: DataClient, id: string)
+	self._pendingGames[id] = false
+	local g = self.data.games[id]
+	local current = if g then g.current else nil
+	fire(self, "SaveGameCurrent", {
+		game = id,
+		current = if current ~= nil then current else false,
+	})
+end
+
+-- Saves the game in progress (debounced like setCurrent), or clears it with false / nil.
+-- The blob goes through the game's <Name>Save.sanitizeCurrent first; an unusable one is ignored.
+function DataClient.saveGameCurrent(self: DataClient, id: string, current: any)
+	if not Games.usesGameSave(id) then
+		warn("[DataClient] saveGameCurrent: unknown game " .. tostring(id))
+		return
+	end
+	self._changedLocally = true
+	local g = self:gameSave(id)
+	if current == nil or current == false then
+		g.current = nil
+		self._pendingGames[id] = false
+		fire(self, "SaveGameCurrent", { game = id, current = false })
+		return
+	end
+	local clean = GameSaves.sanitizeCurrent(id, current)
+	if clean == nil then
+		warn(`[DataClient] saveGameCurrent ignored an unusable {id} board`)
+		return
+	end
+	g.current = clean
+	self._pendingGames[id] = true
+	if not self._gameSendScheduled[id] then
+		self._gameSendScheduled[id] = true
+		task.delay(GameConfig.sendDebounceSeconds, function()
+			self._gameSendScheduled[id] = false
+			if self._pendingGames[id] then
+				self:_sendGameCurrent(id)
+			end
+		end)
+	end
+end
+
+-- Records a finished game: { daily = day key?, time, won, score?, grid? }. Applies it locally
+-- right away (stats, the day's first result, clears current) and tells the server, which
+-- announces it to the other player. Returns true for a new best (score for scored games,
+-- otherwise time). A result that can't be used is ignored (returns false).
+function DataClient.recordGameResult(self: DataClient, id: string, result: any): boolean
+	if type(result) ~= "table" then
+		return false
+	end
+	self._changedLocally = true
+	local payload = {
+		game = id,
+		daily = if Schema.isDayKey(result.daily) then result.daily else nil,
+		time = result.time,
+		won = result.won,
+		score = result.score,
+		grid = result.grid,
+	}
+	local applied, isBest = Schema.applyGameResult(self.data, id, payload, os.time())
+	if not applied then
+		warn(`[DataClient] recordGameResult ignored an unusable {tostring(id)} result`)
+		return false
+	end
+	self._pendingGames[id] = false -- the result clears the board; don't send a stale one
+	local clean = Schema.sanitizeGameResult(payload) :: Schema.GameResult
+	fire(self, "RecordGameResult", {
+		game = id,
+		daily = payload.daily,
+		time = clean.time,
+		won = clean.won,
+		score = clean.score,
+		grid = clean.grid,
+	})
+	return isBest
+end
+
+-- Saves game-owned extra state (through the game's sanitizeExtra), or clears it with false.
+function DataClient.saveGameExtra(self: DataClient, id: string, extra: any)
+	if not Games.usesGameSave(id) then
+		warn("[DataClient] saveGameExtra: unknown game " .. tostring(id))
+		return
+	end
+	self._changedLocally = true
+	local g = self:gameSave(id)
+	if extra == nil or extra == false then
+		g.extra = nil
+		fire(self, "SaveGameExtra", { game = id, extra = false })
+		return
+	end
+	local clean = GameSaves.sanitizeExtra(id, extra)
+	if clean == nil then
+		warn(`[DataClient] saveGameExtra ignored unusable {id} state`)
+		return
+	end
+	g.extra = clean
+	fire(self, "SaveGameExtra", { game = id, extra = clean })
+end
+
+-- The game's how-to-play has been shown (GameLobby opens it automatically until then).
+function DataClient.markGameHelpSeen(self: DataClient, id: string)
+	if not Games.usesGameSave(id) then
+		return
+	end
+	local g = self:gameSave(id)
+	if g.seenHelp then
+		return
+	end
+	self._changedLocally = true
+	g.seenHelp = true
+	fire(self, "MarkGameHelpSeen", { game = id })
+end
+
 -- Asks the server for the other player's progress. Yields; returns nil if it can't be had.
--- { userId, name, online, savedAt, summary? (Schema.Summary) }
-function DataClient.getPartner(self: DataClient): any?
+-- { userId, name, online, savedAt, summary? (Schema.Summary, with games[id] = { stats, daily,
+-- public? }) }
+--
+-- `maxAge` (seconds, optional): reuse the last answer if it is at least that fresh, so screens
+-- that open one after another don't each ask (the server allows a few asks per 6 s). Asks that
+-- overlap share one request. If an ask fails, the last good answer (if any) is returned.
+function DataClient.getPartner(self: DataClient, maxAge: number?): any?
+	local cache = self._partnerCache
+	if maxAge and cache and os.clock() - cache.at < maxAge then
+		return cache.value
+	end
+	if self._partnerFetching then
+		local start = os.clock()
+		while self._partnerFetching and os.clock() - start < 30 do
+			task.wait(0.1)
+		end
+		local after = self._partnerCache
+		return if after then after.value else nil
+	end
+	self._partnerFetching = true
+	local gen = self._partnerGen
+	local ok, answer = pcall(self._askPartner, self)
+	self._partnerFetching = false
+	if ok and answer ~= nil then
+		-- If the partner finished something while this ask was in flight, the answer may predate
+		-- it: keep it as the fallback, but stale, so the next getPartner(maxAge) asks again
+		-- instead of reusing it for PARTNER_MAX_AGE.
+		local at = if self._partnerGen == gen then os.clock() else -math.huge
+		self._partnerCache = { at = at, value = answer }
+		return answer
+	end
+	return if cache then cache.value else nil
+end
+
+function DataClient._askPartner(self: DataClient): any?
 	if self.offline or not remotesReady() then
 		return nil
 	end
@@ -282,7 +470,9 @@ function DataClient.getPartner(self: DataClient): any?
 	}
 end
 
--- fn({ userId, name, size, time, daily?, difficulty? }) when the other player solves something.
+-- fn(payload) when the other player solves something. Leahdoku:
+-- { userId, name, game = "leahdoku" (or nil), size, time, daily?, difficulty? }. A hub game:
+-- { userId, name, game = id, time?, daily?, won, score? }.
 function DataClient.onPartnerSolved(self: DataClient, fn: (any) -> ()): Connection
 	self._nextListener += 1
 	local key = self._nextListener

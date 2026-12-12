@@ -11,6 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Theme = require(Shared:WaitForChild("Config"):WaitForChild("Theme"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("Game"))
+local Games = require(Shared:WaitForChild("Config"):WaitForChild("Games"))
 
 local Client = script.Parent
 local Components = require(Client:WaitForChild("UI"):WaitForChild("Components"))
@@ -37,6 +38,8 @@ export type App = {
 	audio: Audio.Audio,
 	haptics: Haptics.Haptics,
 	isPhone: boolean,
+	games: typeof(Games), -- the hub's game registry (Config/Games)
+	gameModule: (id: string) -> any?, -- a game's screen module (Screens/Games/<screen>), or nil
 }
 
 local App = {}
@@ -123,6 +126,44 @@ local function loadingLabel(parent: Instance): TextLabel
 	return label
 end
 
+-- "Leah finished today's Zip in 1:42! ♥": the pop-up text for a partner's result.
+local function partnerToastText(info: any): string
+	local name = if type(info.name) == "string" then info.name else "Your person"
+	local time = if type(info.time) == "number" then math.max(0, math.floor(info.time)) else nil
+	local timeText = if time then " in " .. Games.formatTime(time) else ""
+	local def = if type(info.game) == "string" then Games.byId[info.game] else nil
+	if def and def.id ~= "leahdoku" then
+		local which = if type(info.daily) == "string"
+			then `today's {def.name}`
+			else `a round of {def.name}`
+		if def.id == "samebrain" then
+			-- No solve time here: it's about comparing answers.
+			return `{name} played {which}. Compare your brains! ♥`
+		end
+		if info.won == false then
+			return `{name} gave {which} a try ♥`
+		end
+		if def.scoreLabel and type(info.score) == "number" then
+			local result = Games.describeResult(def, {
+				time = time or 0,
+				won = true,
+				score = math.floor(info.score),
+			})
+			return `{name} finished {which}: {result} ♥`
+		end
+		return `{name} finished {which}{timeText}! ♥`
+	end
+	-- Leahdoku (game nil or "leahdoku"): the original messages.
+	local size = if type(info.size) == "number" then info.size else nil
+	if type(info.daily) == "string" then
+		return `{name} just finished today's daily puzzle{timeText}! ♥`
+	elseif size then
+		local level = if type(info.difficulty) == "string" then ` ({info.difficulty})` else ""
+		return `{name} just solved a {size}×{size}{level}{timeText} ♥`
+	end
+	return `{name} just solved a puzzle ♥`
+end
+
 -- Used only if Screens/Game fails to load, so the menus still work and explain why.
 local function brokenGameScreen(message: string)
 	return {
@@ -153,7 +194,7 @@ local function brokenGameScreen(message: string)
 			Components.button({
 				text = "Back",
 				onClick = function()
-					app.router:show("Home")
+					app.router:show("LeahdokuLobby")
 				end,
 				parent = card,
 				layoutOrder = 3,
@@ -226,10 +267,59 @@ function App.new(): App
 
 	local router = Router.new(app)
 	app.router = router
+	app.games = Games
 	router:register("Welcome", require(Screens:WaitForChild("Welcome")) :: any)
 	router:register("Home", require(Screens:WaitForChild("Home")) :: any)
 	router:register("Characters", require(Screens:WaitForChild("Characters")) :: any)
 	router:register("Settings", require(Screens:WaitForChild("Settings")) :: any)
+	router:register("LeahdokuLobby", require(Screens:WaitForChild("LeahdokuLobby")) :: any)
+	router:register("GameLobby", require(Screens:WaitForChild("GameLobby")) :: any)
+	local Placeholder = require(Screens:WaitForChild("Placeholder")) :: any
+	router:register("Placeholder", Placeholder)
+
+	-- Hub games: Screens/Games/<screen>.luau, required the first time it's needed (in a pcall,
+	-- so a broken or missing game shows "Coming soon" instead of breaking the hub).
+	local gamesFolder = Screens:WaitForChild("Games", 3)
+	local gameModules: { [string]: any } = {} -- id -> module, or false
+	function app.gameModule(id: string): any?
+		local cached = gameModules[id]
+		if cached ~= nil then
+			return if cached then cached else nil
+		end
+		local def = Games.byId[id]
+		local inst = if def and gamesFolder and id ~= "leahdoku"
+			then gamesFolder:FindFirstChild(def.screen)
+			else nil
+		local module: any = false
+		if inst and inst:IsA("ModuleScript") then
+			local ok, result = pcall(require, inst)
+			if ok and type(result) == "table" and type(result.new) == "function" then
+				module = result
+			else
+				warn(`[App] game screen {def and def.screen} failed to load: {result}`)
+			end
+		end
+		gameModules[id] = module
+		return if module then module else nil
+	end
+	for _, def in Games.list do
+		if def.id ~= "leahdoku" then
+			local id = def.id
+			router:register(def.screen, {
+				new = function(a: any)
+					local module = app.gameModule(id)
+					if module == nil then
+						return Placeholder.build(a, id, nil)
+					end
+					local ok, screen = pcall(module.new, a)
+					if ok and type(screen) == "table" and typeof(screen.frame) == "Instance" then
+						return screen
+					end
+					return Placeholder.build(a, id, `{def.screen}.new failed: {screen}`)
+				end,
+			})
+		end
+	end
 
 	local gameModule = Screens:WaitForChild("Game", 10)
 	local ok, gameScreen = false, nil :: any
@@ -244,21 +334,9 @@ function App.new(): App
 		router:register("Game", brokenGameScreen(why) :: any)
 	end
 
-	-- The other player solved a puzzle while we're both playing: a little pop-up, any screen.
+	-- The other player finished something while we're both playing: a little pop-up, any screen.
 	data:onPartnerSolved(function(info: any)
-		local name = if type(info.name) == "string" then info.name else "Your person"
-		local size = if type(info.size) == "number" then info.size else nil
-		local time = if type(info.time) == "number" then math.floor(info.time) else nil
-		local timeText = if time then string.format(" in %d:%02d", time // 60, time % 60) else ""
-		local text
-		if type(info.daily) == "string" then
-			text = `{name} just finished today's daily puzzle{timeText}! ♥`
-		elseif size then
-			local level = if type(info.difficulty) == "string" then ` ({info.difficulty})` else ""
-			text = `{name} just solved a {size}×{size}{level}{timeText} ♥`
-		else
-			text = `{name} just solved a puzzle ♥`
-		end
+		local text = partnerToastText(info)
 		local image = if type(info.userId) == "number"
 			then "rbxthumb://type=AvatarHeadShot&id="
 				.. string.format("%d", info.userId)

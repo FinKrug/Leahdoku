@@ -6,7 +6,7 @@ local RunService = game:GetService("RunService")
 
 local Net = {}
 
-Net.names = {
+local names: { [string]: string } = {
 	GetData = "RemoteFunction",
 	SaveSettings = "RemoteEvent",
 	SaveCurrent = "RemoteEvent",
@@ -14,7 +14,13 @@ Net.names = {
 	MarkWelcomeSeen = "RemoteEvent",
 	GetPartner = "RemoteFunction", -- the other player's progress, for the Us card
 	PartnerSolved = "RemoteEvent", -- server -> client: the other player just solved a puzzle
+	-- Hub games (docs/GAMES.md): every payload carries `game` (a Config/Games id).
+	SaveGameCurrent = "RemoteEvent", -- { game, current | false }
+	RecordGameResult = "RemoteEvent", -- { game, daily?, time, won, score?, grid? }
+	SaveGameExtra = "RemoteEvent", -- { game, extra | false }
+	MarkGameHelpSeen = "RemoteEvent", -- { game }
 }
+Net.names = names
 
 local function folder(): Folder
 	if RunService:IsServer() then

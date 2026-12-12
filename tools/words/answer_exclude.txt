@@ -1,0 +1,16 @@
+# Words kept out of Leahdle's ANSWER list only (still accepted as guesses): names, places,
+# politics and words that read like proper nouns. One per line; # starts a comment.
+billy
+bobby
+china
+dutch
+harry
+homer
+mecca
+ralph
+randy
+roger
+sally
+savoy
+tonga
+trump

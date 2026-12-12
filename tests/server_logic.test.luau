@@ -1,17 +1,10 @@
 -- Unit tests for the server's pure logic: RateLimit, Handlers and SaveStore (with a fake
 -- DataStore from FakeRoblox.luau). Runs in the plain Luau CLI, outside Roblox.
 --
--- The game code uses Roblox-style requires, so copy the files to a temp folder and rewrite
--- them into string requires first (bash, from the project folder; LUAU = path to the CLI):
---
---   T=$(mktemp -d)
---   cp src/shared/Save/Schema.luau src/server/RateLimit.luau src/server/Handlers.luau \
---      src/server/SaveStore.luau tests/FakeRoblox.luau tests/server_logic.test.luau "$T"
---   sed -i -e '/^local Shared = game/d' -e 's/require(Shared.Save.Schema)/require(".\/Schema")/' \
---      "$T/Handlers.luau" "$T/SaveStore.luau"
---   sed -i '1i local game, task, warn, Enum, os = require("./FakeRoblox").globals()' \
---      "$T/SaveStore.luau"
---   "$LUAU" "$T/server_logic.test.luau"
+-- The game code uses Roblox-style requires, so tools/run_tests.sh copies the files it needs
+-- (Schema now also needs Save/GameSaves, Config/Games and every game's save module) into a temp
+-- folder and rewrites them into string requires first. Run it with: bash tools/run_tests.sh
+-- (The hub's `games` save, handlers and summaries are tested in games_save.test.luau.)
 --
 -- Prints "SERVER LOGIC PASS" when everything passes; any failure stops with an error.
 
@@ -169,16 +162,10 @@ test("MarkWelcomeSeen sets the flag once", function()
 	check(Handlers.MarkWelcomeSeen(data, nil, 0) == false, "second time is not a change")
 end)
 
-test("events table covers every RemoteEvent and nothing else", function()
-	local names = {}
-	for name in Handlers.events do
-		table.insert(names, name)
+test("events table covers Leahdoku's RemoteEvents", function()
+	for _, name in { "MarkWelcomeSeen", "RecordSolve", "SaveCurrent", "SaveSettings" } do
+		check(Handlers.events[name] ~= nil, "missing " .. name)
 	end
-	table.sort(names)
-	check(
-		table.concat(names, ",") == "MarkWelcomeSeen,RecordSolve,SaveCurrent,SaveSettings",
-		"got " .. table.concat(names, ",")
-	)
 end)
 
 test("deepCopy makes an independent copy", function()

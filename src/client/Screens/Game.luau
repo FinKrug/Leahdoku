@@ -548,7 +548,7 @@ function GameScreen.new(app: any)
 	local function goHome()
 		save()
 		app.data:flush()
-		app.router:show("Home")
+		app.router:show("LeahdokuLobby")
 	end
 
 	local function restartBoard()
@@ -604,7 +604,7 @@ function GameScreen.new(app: any)
 			})
 			if state.daily then
 				ui.button({
-					text = "Home",
+					text = "Back",
 					style = "secondary",
 					layoutOrder = 5,
 					parent = card,
@@ -733,14 +733,14 @@ function GameScreen.new(app: any)
 					end
 				end)
 				ui.button({
-					text = "Home",
+					text = "Back",
 					style = "primary",
 					layoutOrder = 6,
 					parent = card,
 					onClick = function()
 						hideOverlay()
 						app.data:flush()
-						app.router:show("Home")
+						app.router:show("LeahdokuLobby")
 					end,
 				})
 				ui.button({
@@ -766,14 +766,14 @@ function GameScreen.new(app: any)
 				end,
 			})
 			ui.button({
-				text = "Home",
+				text = "Back",
 				style = "secondary",
 				layoutOrder = 6,
 				parent = card,
 				onClick = function()
 					hideOverlay()
 					app.data:flush()
-					app.router:show("Home")
+					app.router:show("LeahdokuLobby")
 				end,
 			})
 		end)

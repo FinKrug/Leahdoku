@@ -1,0 +1,7 @@
+# Modules copied next to the Connect the pairs tests (paths relative to the project folder).
+src/shared/Games/Zip/ZipRng.luau
+src/shared/Games/Zip/ZipGrid.luau
+src/shared/Games/Zip/ZipPath.luau
+src/shared/Games/Pairs/PairsGenerator.luau
+src/shared/Games/Pairs/PairsRules.luau
+src/shared/Games/Pairs/PairsSave.luau

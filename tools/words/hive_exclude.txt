@@ -1,0 +1,52 @@
+# Words kept out of Word hive's counted list (they still might be accepted as bonus words if
+# they're not banned). Mostly names, brands, places and slang that look like proper nouns or
+# feel like cheating. One per line; # starts a comment.
+afghan
+amazon
+bitcoin
+billy
+blah
+bobby
+brad
+dale
+dell
+derby
+drake
+euro
+freeman
+gotta
+google
+griffin
+hank
+hath
+hogan
+homer
+japan
+jeep
+jimmy
+john
+khan
+morocco
+noel
+nope
+ottoman
+oxford
+piper
+randy
+rick
+roger
+terry
+thru
+tony
+troy
+tucker
+wheeler
+wiki
+yahoo
+yank
+# slang
+dunno
+gimme
+gonna
+wanna
+prof
