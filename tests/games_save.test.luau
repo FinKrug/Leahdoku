@@ -869,4 +869,386 @@ test("worst-case save (every game full) stays far below the 4 MB DataStore limit
 	check(jsonSize(Schema.summarize(data)) < size, "summary smaller")
 end)
 
+------------------------------------------------------------------------------------------------
+-- Runs: unlimited streaks (the daily maps keep 60 days; runs keep the current streak forever)
+
+local BASE = Schema.dayNumber(TODAY)
+
+local function dayKeyOf(n: number): string
+	return Schema.dayKeyFromNumber(n)
+end
+
+-- A unix time at noon US Central on day number n (so Schema.dayKey(nowOn(n)) == dayKeyOf(n)).
+local function nowOn(n: number): number
+	return n * 86400 + 18 * 3600
+end
+
+-- Plays `id`'s daily on day n (as the server would on that day) and returns the game save.
+local function playOn(data: any, id: string, n: number, won: boolean?): any
+	local result = { time = 30, won = if won == nil then true else won, daily = dayKeyOf(n) }
+	Schema.applyGameResult(data, id, result, nowOn(n))
+	return data.games[id]
+end
+
+local function run(start: number, last: number): any
+	return { start = start, last = last }
+end
+
+test("runs: a 200-day streak counts 200 although the map keeps 60", function()
+	local mine, theirs = Schema.defaults(), Schema.defaults()
+	local first = BASE - 199
+	for n = first, BASE do
+		playOn(mine, "zip", n)
+		playOn(theirs, "zip", n, n % 7 == 0) -- partner loses some days: still "played"
+	end
+	local g = mine.games.zip
+	check(count(g.daily) == Schema.MAX_DAILY, `map keeps {count(g.daily)}`)
+	check(deepEqual(g.runs.played, run(first, BASE)), "played run")
+	check(deepEqual(g.runs.won, run(first, BASE)), "won run")
+	local streak, done = Schema.gameStreakFor(g, TODAY)
+	check(streak == 200 and done, `own streak (got {streak})`)
+	check(Schema.gameStreak(g.daily, TODAY) == 60, "the old map-based count stops at 60")
+	-- Tomorrow, not played yet: still 200.
+	streak, done = Schema.gameStreakFor(g, dayKeyOf(BASE + 1))
+	check(streak == 200 and not done, "today pending keeps yesterday's streak")
+	-- Survives sanitize (reload) and a summary round trip.
+	local reloaded: any = Schema.sanitize(mine)
+	check(deepEqual(reloaded.games.zip.runs, g.runs), "reload keeps the run")
+	check(Schema.gameStreakFor(reloaded.games.zip, TODAY) == 200, "reloaded streak")
+	local summary: any = Schema.sanitizeSummary(Schema.summarize(theirs))
+	local together, both = Schema.togetherGameStreakFor(g, summary.games.zip, TODAY)
+	check(together == 200 and both, `together (got {together})`)
+	check(Schema.togetherGameStreak(g.daily, summary.games.zip.daily, TODAY) == 60, "old cap")
+	-- Partner's own (won) streak is broken by their losses.
+	local theirOwn = Schema.gameStreakFor(summary.games.zip, TODAY)
+	check(theirOwn < 7, `partner's own streak broken by a loss (got {theirOwn})`)
+end)
+
+test("runs: the server handler and the client's local apply build identical runs", function()
+	local server, client = Schema.defaults(), Schema.defaults()
+	local days = { BASE - 3, BASE - 2, BASE - 1, BASE - 5, BASE - 4, BASE, BASE + 1 }
+	for i, n in days do
+		local payload = { game = "leahdle", daily = dayKeyOf(n), time = 20, won = i ~= 3 }
+		Handlers.RecordGameResult(server, payload, nowOn(BASE))
+		Schema.applyGameResult(client, "leahdle", table.clone(payload), nowOn(BASE) + 5)
+	end
+	check(deepEqual(server.games.leahdle.runs, client.games.leahdle.runs), "same runs")
+	check(deepEqual(server.games.leahdle.daily, client.games.leahdle.daily), "same daily")
+	-- BASE - 5 arrived out of order with a gap after it (BASE - 4 came later): not counted...
+	check(deepEqual(server.games.leahdle.runs.played, run(BASE - 4, BASE + 1)), "played")
+	check(deepEqual(server.games.leahdle.runs.won, run(BASE, BASE + 1)), "won after the loss")
+	-- ...until the next sanitize (load) merges what the map proves.
+	local reloaded: any = Schema.sanitize(server)
+	check(deepEqual(reloaded.games.leahdle.runs.played, run(BASE - 5, BASE + 1)), "map merged")
+	local sv, cl = Schema.defaults(), Schema.defaults()
+	Handlers.RecordSolve(sv, { seed = 1, size = 6, time = 50, daily = TODAY }, NOW)
+	Schema.applySolve(cl, { seed = 1, size = 6, time = 50, daily = TODAY }, NOW + 5)
+	check(deepEqual(sv.dailyRun, cl.dailyRun) and sv.dailyRun ~= nil, "same dailyRun")
+end)
+
+test("runs: a missed day resets, today pending keeps yesterday's streak", function()
+	local data = Schema.defaults()
+	for n = BASE - 10, BASE - 6 do
+		playOn(data, "pairs", n)
+	end
+	local g = data.games.pairs
+	check(Schema.gameStreakFor(g, dayKeyOf(BASE - 6)) == 5, "5 in a row")
+	check(Schema.gameStreakFor(g, dayKeyOf(BASE - 5)) == 5, "next day, not played yet: still 5")
+	check(Schema.gameStreakFor(g, dayKeyOf(BASE - 4)) == 0, "a whole day missed: 0")
+	playOn(data, "pairs", BASE - 4) -- BASE - 5 was missed
+	check(deepEqual(g.runs.played, run(BASE - 4, BASE - 4)), "a new run starts")
+	check(deepEqual(g.runs.won, run(BASE - 4, BASE - 4)), "won run too")
+	local streak, done = Schema.gameStreakFor(g, dayKeyOf(BASE - 4))
+	check(streak == 1 and done, "fresh streak of 1")
+	-- ownStreak directly.
+	local s, has = Schema.ownStreak(run(BASE - 9, BASE - 1), TODAY)
+	check(s == 9 and not has, "pending today")
+	s, has = Schema.ownStreak(run(BASE - 9, BASE), TODAY)
+	check(s == 10 and has, "done today")
+	check(Schema.ownStreak(run(BASE - 9, BASE - 2), TODAY) == 0, "missed yesterday")
+	check(Schema.ownStreak(nil, TODAY) == 0, "no run")
+	s, has = Schema.ownStreak(run(BASE + 1, BASE + 1), TODAY)
+	check(s == 0 and not has, "only tomorrow (clock ahead): not counted yet")
+	s, has = Schema.ownStreak(run(BASE - 2, BASE + 1), TODAY)
+	check(s == 3 and has, "tomorrow isn't counted yet, today is")
+end)
+
+test("runs: a lost day breaks my (won) streak but not our together (played) streak", function()
+	local mine, theirs = Schema.defaults(), Schema.defaults()
+	for n = BASE - 5, BASE - 1 do
+		playOn(mine, "leahdle", n)
+		playOn(theirs, "leahdle", n)
+	end
+	playOn(theirs, "leahdle", BASE)
+	playOn(mine, "leahdle", BASE, false) -- out of guesses today
+	local g = mine.games.leahdle
+	local streak, done = Schema.gameStreakFor(g, TODAY)
+	check(streak == 0 and done, `lost today: 0 (got {streak})`)
+	check(Schema.gameStreak(g.daily, TODAY) == 0, "agrees with the map-based count")
+	local summary: any = Schema.sanitizeSummary(Schema.summarize(theirs))
+	local together, both = Schema.togetherGameStreakFor(g, summary.games.leahdle, TODAY)
+	check(together == 6 and both, `together keeps going (got {together})`)
+	-- Tomorrow: I win, partner hasn't played yet.
+	playOn(mine, "leahdle", BASE + 1)
+	local tomorrow = dayKeyOf(BASE + 1)
+	check(Schema.gameStreakFor(g, tomorrow) == 1, "my streak restarts at 1")
+	together, both = Schema.togetherGameStreakFor(g, summary.games.leahdle, tomorrow)
+	check(together == 6 and not both, "together pending for tomorrow")
+	-- A lost day in the middle splits the won run.
+	local d2 = Schema.defaults()
+	for n = BASE - 4, BASE do
+		playOn(d2, "hive", n, n ~= BASE - 2)
+	end
+	check(deepEqual(d2.games.hive.runs.won, run(BASE - 1, BASE)), "won run after the loss")
+	check(deepEqual(d2.games.hive.runs.played, run(BASE - 4, BASE)), "played run whole")
+end)
+
+test("runs: extendRun backfills start - 1, ignores older disconnected days", function()
+	local b = BASE - 50
+	check(deepEqual(Schema.extendRun(nil, b), run(b, b)), "first day")
+	local r = run(b, b + 5)
+	check(deepEqual(Schema.extendRun(r, b + 6), run(b, b + 6)), "next day")
+	check(deepEqual(Schema.extendRun(r, b - 1), run(b - 1, b + 5)), "the day before: backfill")
+	check(Schema.extendRun(r, b + 2) == r, "a day inside: unchanged (same table)")
+	check(Schema.extendRun(r, b - 3) == r, "an older disconnected day: unchanged")
+	check(deepEqual(Schema.extendRun(r, b + 8), run(b + 8, b + 8)), "a gap: a new run")
+	check(deepEqual(r, run(b, b + 5)), "the old run is never modified")
+	for _, junk in { 0 / 0, 1.5, -1, 1e12, math.huge } do
+		check(Schema.extendRun(r, junk :: any) == r, `junk day {junk} ignored`)
+	end
+	-- Through applyGameResult: a late result for the day before the run fills it in.
+	local data = Schema.defaults()
+	playOn(data, "memory", BASE - 1)
+	playOn(data, "memory", BASE)
+	local late = { time = 9, won = true, daily = dayKeyOf(BASE - 2) }
+	Schema.applyGameResult(data, "memory", late, NOW)
+	check(deepEqual(data.games.memory.runs.played, run(BASE - 2, BASE)), "backfilled")
+	local older = { time = 9, won = true, daily = dayKeyOf(BASE - 6) }
+	Schema.applyGameResult(data, "memory", older, NOW)
+	check(deepEqual(data.games.memory.runs.played, run(BASE - 2, BASE)), "older day ignored")
+	check(data.games.memory.daily[dayKeyOf(BASE - 6)] ~= nil, "but it's in the map")
+	-- The day's second result changes nothing (first result only): a win after a loss.
+	local d3 = Schema.defaults()
+	playOn(d3, "zip", BASE, false)
+	playOn(d3, "zip", BASE, true)
+	check(d3.games.zip.runs.won == nil, "a replay's win doesn't count for the day")
+	-- Far-future days are refused (map and runs); tomorrow is allowed (clock skew).
+	Schema.applyGameResult(d3, "zip", { time = 9, won = true, daily = dayKeyOf(BASE + 9) }, NOW)
+	check(deepEqual(d3.games.zip.runs.played, run(BASE, BASE)), "far future ignored")
+	Schema.applyGameResult(d3, "zip", { time = 9, won = true, daily = dayKeyOf(BASE + 1) }, NOW)
+	check(deepEqual(d3.games.zip.runs.played, run(BASE, BASE + 1)), "tomorrow counts")
+	-- Not-real calendar days never touch runs.
+	Schema.applyGameResult(d3, "zip", { time = 9, won = true, daily = "2026-12-45" }, NOW)
+	check(deepEqual(d3.games.zip.runs.played, run(BASE, BASE + 1)), "fake day ignored")
+end)
+
+test("runs: an old save with only daily maps gets runs rebuilt from them", function()
+	local raw = oldSave()
+	raw.daily = {}
+	for n = BASE - 70, BASE - 1 do -- 70 days in a row: the map keeps the newest 60
+		raw.daily[dayKeyOf(n)] = 100
+	end
+	local hiveDaily = {}
+	for n = BASE - 5, BASE - 1 do
+		hiveDaily[dayKeyOf(n)] = { time = 10, won = n ~= BASE - 4 }
+	end
+	hiveDaily[dayKeyOf(BASE - 8)] = { time = 10, won = true } -- an older, separate block
+	raw.games = { hive = { stats = { played = 6, won = 5 }, daily = hiveDaily, seenHelp = true } }
+	local data: any = Schema.sanitize(raw)
+	check(deepEqual(data.dailyRun, run(BASE - 60, BASE - 1)), "Leahdoku: the map's 60 days")
+	local runs = data.games.hive.runs
+	check(deepEqual(runs.played, run(BASE - 5, BASE - 1)), "played: the latest block")
+	check(deepEqual(runs.won, run(BASE - 3, BASE - 1)), "won: the latest won block")
+	check(deepEqual(data.games.zip.runs, {}), "no results: no runs")
+	check(Schema.gameStreakFor(data.games.hive, TODAY) == 3, "streak from the migrated run")
+	check(deepEqual(Schema.sanitize(data), data), "sanitize is stable")
+	-- Every existing field of the game is untouched.
+	check(data.games.hive.stats.played == 6 and data.games.hive.seenHelp == true, "fields")
+	check(deepEqual(data.games.hive.daily, Schema.sanitizeGameDaily(hiveDaily)), "daily same")
+	-- From here on, the run grows past 60.
+	for n = BASE, BASE + 30 do
+		Schema.applySolve(data, { seed = 1, size = 6, time = 99, daily = dayKeyOf(n) }, nowOn(n))
+	end
+	check(deepEqual(data.dailyRun, run(BASE - 60, BASE + 30)), "91 days and counting")
+	check(deepEqual(Schema.sanitize(data).dailyRun, data.dailyRun), "kept on reload")
+end)
+
+test("runs: corrupt runs are repaired from the daily map", function()
+	local daily = {}
+	for n = BASE - 4, BASE do
+		daily[dayKeyOf(n)] = { time = 10, won = true }
+	end
+	local want = { played = run(BASE - 4, BASE), won = run(BASE - 4, BASE) }
+	local junks: { any } = {
+		"junk",
+		5,
+		{ played = "x", won = 5 },
+		{ played = { start = BASE, last = BASE - 3 } }, -- start > last
+		{ played = { start = 1e12, last = 1e12 }, won = { start = -5, last = 3 } },
+		{ played = { start = "1", last = "2" }, won = { start = BASE, last = "z" } },
+		{ played = { start = 0 / 0, last = BASE }, won = { start = math.huge, last = math.huge } },
+		{ played = { start = BASE - 1.5, last = BASE } },
+		{ played = { start = BASE - 2, last = BASE + 40 } }, -- ends after the map's newest day
+		{ played = { start = BASE - 2, last = BASE - 1 } }, -- ends before it (out of date)
+		{ won = { start = BASE - 300, last = BASE - 200 } }, -- unrelated old block
+	}
+	for i, junk in junks do
+		local g: any = Schema.sanitizeGameSave("zip", { daily = daily, runs = junk })
+		check(deepEqual(g.runs, want), `junk runs #{i} repaired`)
+	end
+	-- Only when the map's block reaches the oldest day it remembers may the run go further back
+	-- than the map (that's how a streak passes 60 days).
+	local full = {}
+	for n = BASE - 59, BASE do
+		full[dayKeyOf(n)] = { time = 10, won = true }
+	end
+	local g: any
+	g = Schema.sanitizeGameSave("zip", {
+		daily = full,
+		runs = { played = run(BASE - 499, BASE), won = run(BASE - 99, BASE - 1) },
+	})
+	check(deepEqual(g.runs.played, run(BASE - 499, BASE)), "long run kept")
+	check(deepEqual(g.runs.won, run(BASE - 99, BASE)), "out-of-date run extended by the map")
+	-- A day the map shows as lost (or missing) before the block: the run can't reach past it.
+	local withLoss = table.clone(daily)
+	withLoss[dayKeyOf(BASE - 5)] = { time = 10, won = false }
+	g = Schema.sanitizeGameSave("zip", {
+		daily = withLoss,
+		runs = { played = run(BASE - 5, BASE), won = run(BASE - 900, BASE) },
+	})
+	check(deepEqual(g.runs.won, run(BASE - 4, BASE)), "won run stops at the lost day")
+	check(deepEqual(g.runs.played, run(BASE - 5, BASE)), "played run includes it")
+	-- No won day in the map at all: a stored won run inside the map's days is wrong.
+	local lost = { [TODAY] = { time = 1, won = false } }
+	g = Schema.sanitizeGameSave("zip", { daily = lost, runs = { won = run(BASE, BASE) } })
+	check(g.runs.won == nil and deepEqual(g.runs.played, run(BASE, BASE)), "won dropped")
+	-- sanitizeRun: ranges and the length cap.
+	check(Schema.sanitizeRun({ start = BASE, last = BASE }) ~= nil, "valid")
+	check(Schema.sanitizeRun({ start = Schema.MIN_RUN_DAY - 1, last = BASE }) == nil, "too old")
+	check(Schema.sanitizeRun({ start = BASE, last = Schema.MAX_RUN_DAY + 1 }) == nil, "too new")
+	check(Schema.sanitizeRun({ start = BASE }) == nil, "missing last")
+	local widest = { start = Schema.MIN_RUN_DAY, last = Schema.MAX_RUN_DAY }
+	local capped: any = Schema.sanitizeRun(widest)
+	check(capped.last - capped.start + 1 <= Schema.MAX_RUN_DAYS, "length capped")
+	-- Leahdoku's dailyRun too.
+	local data: any = Schema.sanitize({ daily = { [TODAY] = 50 }, dailyRun = { start = "x" } })
+	check(deepEqual(data.dailyRun, run(BASE, BASE)), "dailyRun repaired")
+	data = Schema.sanitize({ daily = {}, dailyRun = run(BASE - 9, BASE) })
+	check(deepEqual(data.dailyRun, run(BASE - 9, BASE)), "an empty map can't disprove a run")
+end)
+
+test("runs: together streak with offset runs, a missing player, today pending", function()
+	local T = TODAY
+	local s, both = Schema.togetherRunStreak(run(BASE - 9, BASE), run(BASE - 4, BASE), T)
+	check(s == 5 and both, "both today: from the later start")
+	s, both = Schema.togetherRunStreak(run(BASE - 9, BASE), run(BASE - 4, BASE - 1), T)
+	check(s == 4 and not both, "partner pending today: counts to yesterday")
+	s, both = Schema.togetherRunStreak(run(BASE - 9, BASE - 1), run(BASE - 4, BASE - 1), T)
+	check(s == 4 and not both, "both pending")
+	check(Schema.togetherRunStreak(run(BASE - 9, BASE), run(BASE - 4, BASE - 2), T) == 0, "gap")
+	check(Schema.togetherRunStreak(run(BASE, BASE), run(BASE - 9, BASE - 1), T) == 0, "mine new")
+	check(Schema.togetherRunStreak(run(BASE - 3, BASE), nil, T) == 0, "partner never played")
+	check(Schema.togetherRunStreak(nil, nil, T) == 0, "nobody")
+	-- Whole saves: partner has never played this game.
+	local mine = Schema.defaults()
+	playOn(mine, "zip", BASE)
+	local empty: any = Schema.sanitizeSummary({})
+	check(Schema.togetherGameStreakFor(mine.games.zip, empty.games.zip, TODAY) == 0, "no partner")
+end)
+
+test("runs: summaries from an older server (no runs) fall back to the daily maps", function()
+	local mine = Schema.defaults()
+	for n = BASE - 7, BASE do
+		playOn(mine, "zip", n)
+		Schema.applySolve(mine, { seed = 1, size = 6, time = 60, daily = dayKeyOf(n) }, nowOn(n))
+	end
+	local zipDaily, leahDaily = {}, {}
+	for n = BASE - 4, BASE - 1 do
+		zipDaily[dayKeyOf(n)] = { time = 3, won = false }
+		leahDaily[dayKeyOf(n)] = 70
+	end
+	local oldRaw = { solved = 4, daily = leahDaily, games = { zip = { daily = zipDaily } } }
+	-- Sanitized: runs rebuilt from the maps, same answer as the map-based functions.
+	local old: any = Schema.sanitizeSummary(oldRaw)
+	check(deepEqual(old.games.zip.runs.played, run(BASE - 4, BASE - 1)), "rebuilt played run")
+	check(old.games.zip.runs.won == nil, "no wins")
+	check(deepEqual(old.dailyRun, run(BASE - 4, BASE - 1)), "rebuilt dailyRun")
+	local s, both = Schema.togetherGameStreakFor(mine.games.zip, old.games.zip, TODAY)
+	local ms, mb = Schema.togetherGameStreak(mine.games.zip.daily, old.games.zip.daily, TODAY)
+	check(s == 4 and not both and s == ms and both == mb, `game: same as the map (got {s})`)
+	s = Schema.togetherStreakFor(mine, old, TODAY)
+	check(s == 4 and s == Schema.togetherStreak(mine.daily, old.daily, TODAY), "Leahdoku")
+	-- Unsanitized (no runs at all): the *For functions use the map-based ones.
+	local rawGame: any = { stats = {}, daily = zipDaily }
+	s = Schema.togetherGameStreakFor(mine.games.zip, rawGame, TODAY)
+	check(s == 4, "raw game summary falls back")
+	check(Schema.gameStreakFor(rawGame, TODAY) == 0, "own streak falls back (all lost)")
+	check(Schema.togetherStreakFor(mine, { daily = leahDaily } :: any, TODAY) == 4, "raw Leahdoku")
+end)
+
+test("runs: summaries carry runs and dailyRun, cleaned on arrival", function()
+	local data = Schema.defaults()
+	for n = BASE - 2, BASE do
+		playOn(data, "hive", n, n ~= BASE - 1)
+		Schema.applySolve(data, { seed = 1, size = 6, time = 60, daily = dayKeyOf(n) }, nowOn(n))
+	end
+	local summary: any = Schema.summarize(data)
+	check(deepEqual(summary.games.hive.runs, data.games.hive.runs), "runs shared")
+	check(summary.games.hive.runs.played ~= data.games.hive.runs.played, "a copy")
+	check(deepEqual(summary.dailyRun, data.dailyRun) and summary.dailyRun ~= data.dailyRun, "dr")
+	check(deepEqual(summary.games.zip.runs, {}), "a game never played: empty runs")
+	local back: any = Schema.sanitizeSummary(summary)
+	check(deepEqual(back.games.hive.runs, data.games.hive.runs), "runs round trip")
+	check(deepEqual(back.dailyRun, run(BASE - 2, BASE)), "dailyRun round trip")
+	-- Junk runs on arrival are repaired from the summary's own maps.
+	summary.games.hive.runs = { played = { start = "x" }, won = run(BASE - 500, BASE + 50) }
+	summary.dailyRun = { start = BASE, last = BASE - 10 }
+	back = Schema.sanitizeSummary(summary)
+	check(deepEqual(back.games.hive.runs, data.games.hive.runs), "junk runs repaired")
+	check(deepEqual(back.dailyRun, run(BASE - 2, BASE)), "junk dailyRun repaired")
+	-- Through the SaveStore peek (a stored save -> summary).
+	Fake.reset()
+	Fake.records["u_103"] = Schema.sanitize(data)
+	local peek: any = SaveStore.peek(103)
+	check(peek and deepEqual(peek.games.hive.runs, data.games.hive.runs), "peek carries runs")
+	check(deepEqual(peek.dailyRun, data.dailyRun), "peek carries dailyRun")
+end)
+
+test("runs: old saves (no runs) still load with every existing field identical", function()
+	local raw = oldSave()
+	raw.games = {
+		zip = {
+			stats = { played = 3, won = 2, bestTime = 50 },
+			daily = {
+				["2026-12-23"] = { time = 50, won = true },
+				["2026-12-24"] = { time = 70, won = false },
+			},
+			seenHelp = true,
+		},
+	}
+	local data: any = Schema.sanitize(raw)
+	for _, field in OLD_FIELDS do
+		check(deepEqual(data[field], raw[field]), `field {field} changed`)
+	end
+	local z = data.games.zip
+	check(deepEqual(z.stats, { played = 3, won = 2, bestTime = 50 }), "stats identical")
+	check(deepEqual(z.daily, raw.games.zip.daily), "daily identical")
+	check(z.seenHelp == true and z.current == nil and z.extra == nil, "other fields")
+	local dec24 = Schema.dayNumber("2026-12-24")
+	check(deepEqual(data.dailyRun, run(dec24, dec24)), "dailyRun from the old map")
+	check(deepEqual(z.runs.played, run(BASE - 2, BASE - 1)), "played run added")
+	check(deepEqual(z.runs.won, run(BASE - 2, BASE - 2)), "won run added")
+	-- And through a SaveStore load / save / load.
+	Fake.reset()
+	Fake.records["u_104"] = oldSave()
+	local loaded: any, handle = SaveStore.load(104)
+	assert(handle, "handle")
+	check(SaveStore.save(handle, loaded, true), "saved")
+	local again: any = SaveStore.load(104)
+	for _, field in OLD_FIELDS do
+		check(deepEqual(again[field], oldSave()[field]), `reloaded field {field} changed`)
+	end
+	check(deepEqual(again.dailyRun, loaded.dailyRun), "dailyRun stored")
+end)
+
 print(`GAMES SAVE PASS ({passed} tests)`)

@@ -24,7 +24,7 @@ File naming (Rojo): `Foo.luau` = ModuleScript, `Foo.server.luau` = Script, `Foo.
 | `Games/<Name>/*` | Each hub game's pure logic, owned by that game (see docs/GAMES.md), including its save module `<Name>Save.luau`. |
 | `Config/Theme.luau` | Colors, region palette, fonts, sizes, corner radius, tween timings. |
 | `Net.luau` | Remote names. `Net.get(name)` waits for a remote; the server creates them. |
-| `Save/Schema.luau` | Save data shape, defaults, and `sanitize(data)` used by server and client. Also `dayKey(now)` / `daySeed(key)` for the daily puzzle (the day turns at midnight US Central, UTC-6), and `summarize(data)` for what the other player can see. Hub games: `gameDaySeed(id, key)`, `sanitizeGameResult`, `applyGameResult(data, id, result, now) -> (applied, isBest)`, `gameStreak(daily, today) -> (streak, doneToday)`, `togetherGameStreak(mine, theirs, today) -> (streak, bothToday)`. |
+| `Save/Schema.luau` | Save data shape, defaults, and `sanitize(data)` used by server and client. Also `dayKey(now)` / `daySeed(key)` for the daily puzzle (the day turns at midnight US Central, UTC-6), and `summarize(data)` for what the other player can see. Hub games: `gameDaySeed(id, key)`, `sanitizeGameResult`, `applyGameResult(data, id, result, now) -> (applied, isBest)`, `gameStreak(daily, today) -> (streak, doneToday)`, `togetherGameStreak(mine, theirs, today) -> (streak, bothToday)`. Unlimited streaks from stored runs: `extendRun`, `sanitizeRun`, `ownStreak`, `togetherRunStreak`, and the whole-save `gameStreakFor`, `togetherGameStreakFor`, `togetherStreakFor` the screens use (docs/GAMES.md, Streaks). |
 | `Save/GameSaves.luau` | Loads each game's `<Name>Save` lazily in a pcall and calls `sanitizeCurrent` / `sanitizeExtra` / `publicExtra` / `sanitizePublic` safely. Everything a game returns is copied as plain, storable data (strings, finite numbers, booleans, arrays or string-keyed tables; at most 2000 entries, depth 8, ~16 KB of text), so one game's bug can never stop the whole save from writing. When a module can't load, stored blobs are kept as-is (plain copy) and new ones are refused. |
 
 ## Save data (version 1)
@@ -59,10 +59,12 @@ File naming (Rojo): `Foo.luau` = ModuleScript, `Foo.server.luau` = Script, `Foo.
   },
   recent = { { seed = 1, size = 6, time = 75, at = 1765000000, daily = nil } }, -- last 50, newest first
   daily = { ["2026-12-25"] = 140 }, -- first solve time per daily puzzle, newest 60 days
+  dailyRun = nil or { start = 20812, last = 20830 }, -- current run of daily days (day numbers)
   games = {                     -- every hub game except Leahdoku (Config/Games saveIds)
     zip = {
       stats = { played = 0, won = 0, bestTime = nil, bestScore = nil },
       daily = { ["2026-12-25"] = { time = 102, won = true, score = nil, grid = nil } },
+      runs = { played = Run?, won = Run? }, -- current runs: any result / won results
       current = nil,            -- the game's own blob (<Name>Save.sanitizeCurrent)
       extra = nil,              -- the game's own blob (<Name>Save.sanitizeExtra)
       seenHelp = false,
@@ -75,8 +77,16 @@ File naming (Rojo): `Foo.luau` = ModuleScript, `Foo.server.luau` = Script, `Foo.
 Everything above `games` is the original version 1 shape and loads unchanged; `games` was added
 without a version bump (a save without it gets defaults for every game). Unknown game ids are
 dropped. `bestTime` is the fastest won game; `bestScore` the highest score (the lowest, from won
-games only, when `lowerScoreIsBetter`). Each day keeps only its first result. Streaks are
-computed from `daily`, never stored, and count at most 60 days (what `daily` keeps).
+games only, when `lowerScoreIsBetter`). Each day keeps only its first result.
+
+**Streaks are unlimited.** `daily` keeps only the newest 60 days (for the UI and summaries), so
+each streak also stores a tiny run, `{ start, last }` in `Schema.dayNumber` days: Leahdoku's
+`dailyRun` (days with a daily solve) and each game's `runs.played` (any daily result: together
+streaks) and `runs.won` (won daily results: my streak). A day's first daily result extends them
+(`applySolve` / `applyGameResult`, the same code on server and client). `sanitize` cleans them
+and checks them against `daily`; a save without runs (made before they existed) gets them
+rebuilt from `daily`. `dailyRun` and `runs` were added without a version bump and every older
+field loads unchanged. Details: docs/GAMES.md, "Streaks".
 
 The stored DataStore record also has `savedAt` (unix time of the last write) and `lock` (`{ id, at, studio }`, the session lock below). `sanitize` drops both, so they never reach game code.
 
@@ -98,9 +108,9 @@ Created by the server in `ReplicatedStorage.Remotes`.
 | `GetData` | RemoteFunction | client asks server | `{ data, canSave }` once loaded (waits up to 40 s), or `nil` if still loading, in which case the client asks again. `canSave = false` means the save couldn't be read: the client sends nothing and Home says so. |
 | `SaveSettings` | RemoteEvent | client → server | full `settings` table |
 | `SaveCurrent` | RemoteEvent | client → server | full `current` table, or `false` to clear it |
-| `RecordSolve` | RemoteEvent | client → server | `{ seed, size, time, daily?, difficulty? }`. The server updates `stats`, `recent` and `daily`, clears `current`, writes the save right away (see below), then publishes the solve on MessagingService topic `LeahdokuSolves` (`difficulty` is only used for that message). |
+| `RecordSolve` | RemoteEvent | client → server | `{ seed, size, time, daily?, difficulty? }`. The server updates `stats`, `recent`, `daily` and `dailyRun` (a `daily` more than a day ahead of now isn't recorded), clears `current`, writes the save right away (see below), then publishes the solve on MessagingService topic `LeahdokuSolves` (`difficulty` is only used for that message). |
 | `MarkWelcomeSeen` | RemoteEvent | client → server | nothing |
-| `GetPartner` | RemoteFunction | client asks server | `{ userId, name, online, savedAt, summary? }` for the other player. Read from this server if they're here, otherwise a read-only DataStore peek cached for 20 s. `summary` is `Schema.Summary` (solved, bestTimes, solvedBySize, daily, lastSolveAt), or nil if they've never played. |
+| `GetPartner` | RemoteFunction | client asks server | `{ userId, name, online, savedAt, summary? }` for the other player. Read from this server if they're here, otherwise a read-only DataStore peek cached for 20 s. `summary` is `Schema.Summary` (solved, bestTimes, solvedBySize, daily, dailyRun, lastSolveAt, games), or nil if they've never played. |
 | `PartnerSolved` | RemoteEvent | server → client | Leahdoku: `{ userId, name, game = "leahdoku", size, time, daily?, difficulty? }`. Hub game: `{ userId, name, game, time?, daily?, won, score? }`. Sent to a player whose partner just finished something on any server. |
 | `SaveGameCurrent` | RemoteEvent | client → server | `{ game, current }` (the game's blob, or `false` to clear). |
 | `RecordGameResult` | RemoteEvent | client → server | `{ game, daily?, time, won, score?, grid? }`. Updates that game's stats and daily result, clears its `current`, writes the save right away (see below), then publishes it on `LeahdokuSolves`. |
@@ -118,7 +128,7 @@ Every hub-game payload with an unknown game id, Leahdoku's id, or a blob the gam
 rejects is ignored. All remotes share the per-player rate limit (20 calls per second per remote;
 GetPartner 3 per 6 s).
 
-`GetPartner`'s `summary.games[id] = { stats, daily, public? }`, where `public` is the game's
+`GetPartner`'s `summary.games[id] = { stats, daily, runs, public? }`, where `public` is the game's
 `publicExtra(extra)`, passed through the game's optional server hook before sending:
 `src/server/GameServers/<Screen>Server.luau` exporting `preparePublic(public, fromUserId,
 toUserId)` (found by `GameServerHooks.luau`, required at server start, pcall'd, 12 s timeout; on
@@ -218,7 +228,7 @@ Screen = {
 
 - `bash tools/run_tests.sh` runs every suite in the plain Luau CLI: `session`, `hint`,
   `server_logic` (rate limit, Leahdoku handlers, SaveStore with a fake DataStore), `games_save`
-  (registry, game saves, results, streaks, seeds, new handlers, summaries, old saves loading
+  (registry, game saves, results, streaks and runs, seeds, new handlers, summaries, old saves loading
   unchanged), and each game's suites in `tests/games/<name>/`. It copies the needed files into a
   temp folder and rewrites Roblox requires (`require(script.Parent.X)`,
   `require(script.Parent.Parent.Games.Zip.ZipSave)`, `require(Shared.Save.Schema)`) into

@@ -341,10 +341,10 @@ function LeahdokuLobby.new(app: any)
 		local current = data.current
 		local inProgress = current ~= nil and current.daily == today
 
-		-- Leahdoku's together streak: days in a row you've both solved the daily.
+		-- Leahdoku's together streak: days in a row you've both solved the daily (unlimited:
+		-- from the stored dailyRun, see Schema "Runs").
 		if partner and partner.summary then
-			local streak, bothToday =
-				Schema.togetherStreak(data.daily, partner.summary.daily, today)
+			local streak, bothToday = Schema.togetherStreakFor(data, partner.summary, today)
 			dailyStreak.Visible = true
 			if streak == 0 then
 				dailyStreak.Text = "Both solve it today to start a together streak ♥"

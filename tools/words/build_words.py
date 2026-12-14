@@ -89,7 +89,13 @@ def words_of(text: str) -> list[str]:
 
 def read_list(name: str) -> list[str]:
     out = []
-    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+    path = os.path.join(HERE, name)
+    if not os.path.exists(path):
+        # banned_extra.txt is git-ignored (it lists crude words), so a fresh clone won't have it.
+        # Refuse to build without it rather than silently letting those words back in.
+        raise SystemExit(f"Missing tools/words/{name}. It is kept out of git on purpose; copy it "
+                         "from Finley's computer before rebuilding the word lists.")
+    with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.split("#", 1)[0].strip().lower()
             if line:

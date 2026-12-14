@@ -15,3 +15,7 @@ Thumbs.db
 desktop.ini
 .vscode/*
 !.vscode/extensions.json
+
+# Word filter list for Leahdle/Word hive (it lists the crude and sad words kept out of the
+# games). It stays on your computer only; tools/words/build_words.py reads it when rebuilding.
+tools/words/banned_extra.txt

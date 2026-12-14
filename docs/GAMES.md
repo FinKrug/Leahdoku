@@ -80,6 +80,7 @@ data.games = {
   [gameId] = {
     stats = { played = 0, won = 0, bestTime = nil, bestScore = nil },
     daily = { ["2026-12-25"] = Result },   -- first result per day, newest 60 days
+    runs = { played = Run?, won = Run? },   -- current streak runs, never trimmed (see Streaks)
     current = nil,                          -- game blob, via <Name>Save.sanitizeCurrent
     extra = nil,                            -- game blob, via <Name>Save.sanitizeExtra
     seenHelp = false,                       -- how-to-play shown once
@@ -92,6 +93,9 @@ Result = {
   score = nil,      -- optional int 0..1e6 (Hive points, Same Brain points, Memory moves...)
   grid = nil,       -- optional string ≤ 64 chars of [A-Za-z0-9._-] (e.g. Leahdle "GYB.." colors)
 }
+-- Run (Schema.Run): the current block of consecutive days, as Schema.dayNumber values.
+Run = { start = 20812, last = 20830 }   -- integers, start <= last
+-- Leahdoku has one too: data.dailyRun = Run? (days with a daily solve).
 ```
 
 **Parked daily (`extra.parkedDaily`).** Each game has one `current` slot, so starting Unlimited
@@ -118,13 +122,37 @@ unlimited mode (Leahdle, Hive, Zip, Pairs, Memory) therefore keeps that daily sa
 late "today's" daily. Same Brain is daily-only: an unfinished round from an earlier day is
 dropped when she opens the game.
 
-Streaks are computed, never stored:
-- `Schema.gameStreak(daily, today) -> number` my streak of consecutive days with a `won` daily result.
-- `Schema.togetherStreak(mine, theirs, today)` already exists; the foundation adds
-  `Schema.togetherGameStreak(myDaily, theirDaily, today)` for Result maps (a day counts when both
-  have a daily result, won or not). **Each game has its own together streak** (Leahdoku keeps its
-  existing one from `data.daily`). There is no cross-game streak.
-- Daily seed per game: `Schema.gameDaySeed(gameId, dayKey) -> number` (Leahdoku keeps `daySeed`).
+### Streaks (unlimited)
+
+The `daily` maps keep only the newest 60 days, so a streak counted from them alone would stop at
+60. Each streak therefore also has a tiny stored **run** (`Run` above) that tracks the current
+consecutive block forever; the 60-day maps stay as they are for the UI and partner summaries.
+- Runs: `games[id].runs.played` (days with any daily result), `games[id].runs.won` (days with a
+  won daily result), Leahdoku's `data.dailyRun` (days with a daily solve).
+- Updated when a day's **first** daily result is applied (`Schema.applyGameResult` /
+  `Schema.applySolve`, so server and client agree), via `Schema.extendRun(run, day)`: no run or a
+  gap → new run of that day; the next day → `last = day`; the day before → `start = day`; a day
+  inside, or an older day with a gap after it → unchanged. Only results the map kept count, and
+  days more than one day ahead of now are refused (map and run; Leahdoku too).
+- `Schema.sanitize` checks every run against its daily map: junk (non-integers, strings,
+  start > last, outside 2000–2200, longer than 100000 days) is dropped, and the run is rebuilt so
+  it ends on the map's newest counting day; it reaches back further than the map only when the
+  map's block reaches the oldest day the map keeps. A save or summary without runs (from before
+  runs existed) gets them rebuilt from the maps (so it starts from at most 60 days).
+- Screens call the whole-save functions, which use the runs:
+  `Schema.gameStreakFor(gameSave, today) -> (streak, doneToday)` my streak (won days; today's
+  first result being a loss makes it 0), `Schema.togetherGameStreakFor(myGame, theirGame, today)
+  -> (streak, bothToday)` (played days: a day counts when both have a result, won or not), and
+  Leahdoku's `Schema.togetherStreakFor(myData, theirSummary, today)`. Today not done yet still
+  counts up to yesterday. Lower level: `Schema.ownStreak(run, today)`,
+  `Schema.togetherRunStreak(runA, runB, today)`. When a side has results but no runs (unsanitized
+  old data) they fall back to the map-based `Schema.gameStreak(daily, today)`,
+  `Schema.togetherGameStreak(myDaily, theirDaily, today)` and `Schema.togetherStreak(mine,
+  theirs, today)`, which still exist (capped at 60 days).
+- **Each game has its own together streak** (Leahdoku's from `dailyRun`). There is no
+  cross-game streak.
+
+Daily seed per game: `Schema.gameDaySeed(gameId, dayKey) -> number` (Leahdoku keeps `daySeed`).
 
 ## Client API (foundation adds to DataClient / app)
 
@@ -134,18 +162,20 @@ app.data:saveGameCurrent(id, current | false)     -- debounced like saveCurrent
 app.data:recordGameResult(id, { daily = dayKey?, time, won, score?, grid? }) -> isBest: boolean
 app.data:saveGameExtra(id, extra)
 app.data:markGameHelpSeen(id)
-app.data:getPartner() -> { ..., summary = { ..., games = { [id] = { stats, daily, public? } } } }
+app.data:getPartner() -> { ..., summary = { ..., dailyRun?, games = { [id] = { stats, daily, runs, public? } } } }
 app.data:onPartnerSolved(fn)                      -- payload gains `game` (nil/"leahdoku" = Leahdoku)
 ```
 
 `recordGameResult` updates stats (played +1; won +1 if won; bestTime if won and faster; bestScore
-if higher), sets `daily[dayKey]` only if that day has no result yet, clears `current`, and the server
+if higher), sets `daily[dayKey]` only if that day has no result yet (and then extends `runs`),
+clears `current`, and the server
 announces it to the partner (pop-up: "Leah solved today's Zip in 1:42").
 
 Remotes added by the foundation: `SaveGameCurrent {game, current}`, `RecordGameResult {game, ...}`,
 `SaveGameExtra {game, extra}`, `MarkGameHelpSeen {game}`. Unknown game ids are ignored.
 
-Partner view: `summary.games[id] = { stats, daily, public }`, where `public` comes from
+Partner view: `summary.games[id] = { stats, daily, runs, public }` (plus Leahdoku's
+`summary.dailyRun`; runs are re-checked against the maps on arrival), where `public` comes from
 `<Name>Save.publicExtra(extra)`. If `src/server/GameServers/<Name>Server.luau` exists and exports
 `preparePublic(public, fromUserId, toUserId) -> any` (may yield), the server passes `public`
 through it before sending (Same Brain uses this to run TextService filtering). Errors there must

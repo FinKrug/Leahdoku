@@ -40,7 +40,8 @@ that's fine before launch, but avoid it mid-day.)
 their -s/-es/-ed/-ing/-er forms) and `banned_extra.txt`, my own list of sad, morbid, violent,
 crude, medical-gross, drug and slur-adjacent words the profanity lists miss (with simple
 inflections). Tests prove no list contains a banned word by checking hashes, so the repo never
-stores the profanity lists themselves.
+stores the profanity lists themselves. `banned_extra.txt` is git-ignored for the same reason: it
+lives only on Finley's computer, and the build script stops if it's missing.
 
 **Leahdle answers**: Wordle's answer list minus banned words and `answer_exclude.txt` (names,
 places and politics that still work as guesses), sorted most common first. Her first 3 unlimited

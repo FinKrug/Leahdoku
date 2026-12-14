@@ -575,14 +575,14 @@ function Home.new(app: any)
 			else "…"
 		c.partnerText.TextColor3 = if theirs then colors.text else colors.textMuted
 
-		-- That game's together streak.
+		-- That game's together streak (unlimited: from the stored runs, see Schema "Runs").
 		if summary == nil then
 			c.streak.Text = ""
 			return
 		end
 		local streak, both
 		if id == "leahdoku" then
-			streak, both = Schema.togetherStreak(data.daily, summary.daily, today)
+			streak, both = Schema.togetherStreakFor(data, summary, today)
 		else
 			local myGame = data.games[id]
 			local theirGame = summary.games[id]
@@ -590,7 +590,7 @@ function Home.new(app: any)
 				c.streak.Text = ""
 				return
 			end
-			streak, both = Schema.togetherGameStreak(myGame.daily, theirGame.daily, today)
+			streak, both = Schema.togetherGameStreakFor(myGame, theirGame, today)
 		end
 		if streak == 0 then
 			c.streak.Text = "Play together to start a streak ♥"

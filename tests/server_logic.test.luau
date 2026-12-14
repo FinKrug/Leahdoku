@@ -463,4 +463,51 @@ test("day numbers and the together streak", function()
 	check(Schema.togetherStreak({}, {}, "2026-12-25") == 0, "empty")
 end)
 
+test("Leahdoku's dailyRun: unlimited together streak via applySolve", function()
+	local base = Schema.dayNumber("2026-12-25")
+	local function noonOn(n: number): number -- noon US Central on day number n
+		return n * 86400 + 18 * 3600
+	end
+	local mine, theirs = Schema.defaults(), Schema.defaults()
+	local first = base - 149
+	for n = first, base do
+		local key = Schema.dayKeyFromNumber(n)
+		Schema.applySolve(mine, { seed = n, size = 6, time = 80, daily = key }, noonOn(n))
+		if n < base then -- partner hasn't solved today's yet
+			Handlers.RecordSolve(theirs, { seed = n, size = 6, time = 90, daily = key }, noonOn(n))
+		end
+	end
+	local n = 0
+	for _ in mine.daily do
+		n += 1
+	end
+	check(n == Schema.MAX_DAILY, "the map keeps 60 days")
+	local run = mine.dailyRun :: any
+	check(run and run.start == first and run.last == base, "dailyRun spans all 150 days")
+	local summary = Schema.sanitizeSummary(Schema.summarize(theirs)) :: any
+	local streak, both = Schema.togetherStreakFor(mine, summary, "2026-12-25")
+	check(streak == 149 and not both, `today pending: counts to yesterday (got {streak})`)
+	check(Schema.togetherStreak(mine.daily, summary.daily, "2026-12-25") == 59, "old cap")
+	Schema.applySolve(theirs, { seed = 1, size = 6, time = 90, daily = "2026-12-25" }, noonOn(base))
+	summary = Schema.sanitizeSummary(Schema.summarize(theirs))
+	streak, both = Schema.togetherStreakFor(mine, summary, "2026-12-25")
+	check(streak == 150 and both, `both today (got {streak})`)
+	check(Schema.togetherStreakFor(mine, summary, "2026-12-27") == 0, "a missed day breaks it")
+	-- The day's second solve and a non-daily solve change nothing.
+	local before = table.clone(run)
+	Schema.applySolve(mine, { seed = 2, size = 6, time = 10, daily = "2026-12-25" }, noonOn(base))
+	Schema.applySolve(mine, { seed = 3, size = 6, time = 10 }, noonOn(base))
+	local after = mine.dailyRun :: any
+	check(after.start == before.start and after.last == base, "replays ignored")
+	-- Far-future days are no longer recorded (map or run); tomorrow is (clock skew).
+	Schema.applySolve(mine, { seed = 4, size = 6, time = 10, daily = "2027-02-01" }, noonOn(base))
+	check(mine.daily["2027-02-01"] == nil and (mine.dailyRun :: any).last == base, "far future")
+	check(mine.stats.solved == 153, "but the solve still counts")
+	Schema.applySolve(mine, { seed = 5, size = 6, time = 10, daily = "2026-12-26" }, noonOn(base))
+	check(mine.daily["2026-12-26"] == 10 and (mine.dailyRun :: any).last == base + 1, "tomorrow")
+	-- Reload keeps it.
+	local again = Schema.sanitize(mine) :: any
+	check(again.dailyRun.start == first and again.dailyRun.last == base + 1, "kept on reload")
+end)
+
 print(`SERVER LOGIC PASS ({passed} tests)`)

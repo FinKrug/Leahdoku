@@ -514,10 +514,10 @@ function GameLobby.new(app: any)
 				else `The same puzzle for you and {partnerName} today.`
 		end
 
-		-- Together streak for this game.
+		-- Together streak for this game (unlimited: from the stored runs, see Schema "Runs").
 		local together, bothToday = 0, false
 		if theirGame then
-			together, bothToday = Schema.togetherGameStreak(g.daily, theirGame.daily, today)
+			together, bothToday = Schema.togetherGameStreakFor(g, theirGame, today)
 			if together == 0 then
 				streakLabel.Text = "Both play today to start a together streak ♥"
 			elseif bothToday then
@@ -562,7 +562,7 @@ function GameLobby.new(app: any)
 			tiles.best.value.Text = if stats.bestTime then Games.formatTime(stats.bestTime) else "–"
 			tiles.best.caption.Text = "Best time"
 		end
-		local streak = Schema.gameStreak(g.daily, today)
+		local streak = Schema.gameStreakFor(g, today) -- unlimited (runs), not capped at 60
 		tiles.streak.value.Text = tostring(streak)
 		tiles.streak.caption.Text = "My streak"
 		tiles.together.value.Text = if theirGame then tostring(together) else "–"
