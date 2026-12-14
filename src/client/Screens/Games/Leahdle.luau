@@ -19,7 +19,6 @@
 -- (squashed to 0 height and back for the flip, ClipsDescendants so the letter flips with it).
 
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -30,6 +29,7 @@ local LeahdleSave = require(LeahdleFolder:WaitForChild("LeahdleSave") :: ModuleS
 
 local Client = script.Parent.Parent.Parent
 local GameShell = require(Client.UI.GameShell)
+local KeyCapture = require(Client.UI.KeyCapture)
 local Effects = require(Client.Game.Effects)
 
 type Game = LeahdleEngine.Game
@@ -348,7 +348,6 @@ function LeahdleScreen.new(app: any)
 		busy = false, -- revealing a guess
 		finished = false,
 		easy = false,
-		inputConn = nil :: RBXScriptConnection?,
 		messageThread = nil :: thread?,
 		revealedKeys = {} :: { [string]: string },
 		layoutBottom = 0,
@@ -1536,14 +1535,12 @@ function LeahdleScreen.new(app: any)
 	-- processed and swallowed them. Instead, skip keys while typing in a TextBox, while this
 	-- screen is hidden, or while an overlay / how-to-play is open (keys used to type into the
 	-- board behind How to play).
-	local function onInput(input: InputObject, _processed: boolean)
-		if input.UserInputType ~= Enum.UserInputType.Keyboard or not state.shown then
-			return
+	-- Fix: keys arrive through KeyCapture (ContextActionService, above the camera's I/O zoom
+	-- binding), so every letter reaches the game. Returns true when the key was used.
+	local function onInput(code: Enum.KeyCode): boolean
+		if not state.shown or shell:isBlocked() then
+			return false
 		end
-		if UserInputService:GetFocusedTextBox() ~= nil or shell:isBlocked() then
-			return
-		end
-		local code = input.KeyCode
 		if code == Enum.KeyCode.Return or code == Enum.KeyCode.KeypadEnter then
 			onKey(ENTER)
 		elseif code == Enum.KeyCode.Backspace or code == Enum.KeyCode.Delete then
@@ -1560,8 +1557,11 @@ function LeahdleScreen.new(app: any)
 					end
 				end
 				onKey(name)
+				return true
 			end
+			return false -- Space etc.: not ours
 		end
+		return true
 	end
 
 	-------------------------------------------------------------------------------------------
@@ -1570,10 +1570,7 @@ function LeahdleScreen.new(app: any)
 	function screen.onShow(_self: any, params: any?)
 		state.shown = true
 		local p = if type(params) == "table" then params else {}
-		if state.inputConn then
-			state.inputConn:Disconnect()
-		end
-		state.inputConn = UserInputService.InputBegan:Connect(onInput)
+		KeyCapture.bind("LeahdleKeys", onInput)
 		shell:onShow()
 		layout()
 		if p.practice then
@@ -1591,10 +1588,7 @@ function LeahdleScreen.new(app: any)
 		save()
 		state.shown = false
 		state.token += 1
-		if state.inputConn then
-			state.inputConn:Disconnect()
-			state.inputConn = nil
-		end
+		KeyCapture.unbind("LeahdleKeys")
 		shell:setTimerRunning(false)
 		shell:showCoach(nil)
 		shell:hideOverlay()

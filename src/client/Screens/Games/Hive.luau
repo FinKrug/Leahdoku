@@ -26,7 +26,6 @@
 -- button inside each hex (rotated GuiObjects don't hit-test rotated).
 
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -37,6 +36,7 @@ local HiveSave = require(HiveFolder:WaitForChild("HiveSave") :: ModuleScript)
 
 local Client = script.Parent.Parent.Parent
 local GameShell = require(Client.UI.GameShell)
+local KeyCapture = require(Client.UI.KeyCapture)
 local Effects = require(Client.Game.Effects)
 
 type Puzzle = HiveEngine.Puzzle
@@ -359,7 +359,6 @@ function HiveScreen.new(app: any)
 		rank = 1,
 		listOpen = false,
 		wide = false,
-		inputConn = nil :: RBXScriptConnection?,
 		messageThread = nil :: thread?,
 		order = { 2, 3, 4, 5, 6, 7 } :: { number }, -- which outer letter sits in each outer hex
 		hexRadius = 40,
@@ -1761,14 +1760,12 @@ function HiveScreen.new(app: any)
 	-- processed and swallowed them. Instead, skip keys while typing in a TextBox, while this
 	-- screen is hidden, or while an overlay / how-to-play is open (keys used to type into the
 	-- board behind How to play).
-	local function onInput(input: InputObject, _processed: boolean)
-		if input.UserInputType ~= Enum.UserInputType.Keyboard or not state.shown then
-			return
+	-- Fix: keys arrive through KeyCapture (ContextActionService, above the camera's I/O zoom
+	-- binding), so every letter reaches the game. Returns true when the key was used.
+	local function onInput(code: Enum.KeyCode): boolean
+		if not state.shown or shell:isBlocked() then
+			return false
 		end
-		if UserInputService:GetFocusedTextBox() ~= nil or shell:isBlocked() then
-			return
-		end
-		local code = input.KeyCode
 		if code == Enum.KeyCode.Return or code == Enum.KeyCode.KeypadEnter then
 			onEnter()
 		elseif code == Enum.KeyCode.Backspace or code == Enum.KeyCode.Delete then
@@ -1788,8 +1785,11 @@ function HiveScreen.new(app: any)
 						end
 					end
 				end
+				return true
 			end
+			return false
 		end
+		return true
 	end
 
 	-------------------------------------------------------------------------------------------
@@ -1798,10 +1798,7 @@ function HiveScreen.new(app: any)
 	function screen.onShow(_self: any, params: any?)
 		state.shown = true
 		local p = if type(params) == "table" then params else {}
-		if state.inputConn then
-			state.inputConn:Disconnect()
-		end
-		state.inputConn = UserInputService.InputBegan:Connect(onInput)
+		KeyCapture.bind("HiveKeys", onInput)
 		shell:onShow()
 		HiveEngine.warm()
 		layout()
@@ -1833,10 +1830,7 @@ function HiveScreen.new(app: any)
 		save()
 		state.shown = false
 		state.token += 1
-		if state.inputConn then
-			state.inputConn:Disconnect()
-			state.inputConn = nil
-		end
+		KeyCapture.unbind("HiveKeys")
 		shell:setTimerRunning(false)
 		shell:showCoach(nil)
 		shell:hideOverlay()
