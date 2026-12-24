@@ -42,10 +42,11 @@ Game.sendDebounceSeconds = 2 -- client batches board saves
 
 Game.longPressSeconds = 0.35
 
--- Shown once, the first time Leah opens the game. Finley: write your note here.
+-- Shown once, the first time Leah opens the game: Finley's note.
 Game.welcomeTitle = "Merry Christmas, Leah!"
-Game.welcomeNote = "I made this just for you. Every puzzle is new, every piece is one of your "
-	.. "favorites, and it never runs out. I love you!\n\n- Finley"
+Game.welcomeNote = "I love you so much and I hope you like this game I made you! Let me know if you "
+	.. "would like any changes done to it ever and it'll be just for the both of us! I love you!"
+	.. "\n\n- Finley"
 
 -- Sound asset ids ("rbxassetid://123"). Leave "" for silence until the sounds are uploaded.
 Game.sounds = {
