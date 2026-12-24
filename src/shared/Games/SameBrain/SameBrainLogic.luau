@@ -148,8 +148,9 @@ end
 -- Answers
 
 -- Trims, turns line breaks/tabs into spaces, collapses spaces, drops broken UTF-8 and caps the
--- length at MAX_CHARS characters.
-function SameBrainLogic.cleanAnswer(raw: any): string
+-- length at `maxChars` characters (default MAX_CHARS; prompts are allowed to be longer).
+function SameBrainLogic.cleanAnswer(raw: any, maxChars: number?): string
+	local cap = maxChars or SameBrainLogic.MAX_CHARS
 	if type(raw) ~= "string" then
 		return ""
 	end
@@ -161,8 +162,8 @@ function SameBrainLogic.cleanAnswer(raw: any): string
 	s = string.gsub(s, "%s+", " ")
 	s = string.match(s, "^%s*(.-)%s*$") or ""
 	local count = utf8.len(s) or #s
-	if count > SameBrainLogic.MAX_CHARS then
-		local cut = utf8.offset(s, SameBrainLogic.MAX_CHARS + 1)
+	if count > cap then
+		local cut = utf8.offset(s, cap + 1)
 		if cut then
 			s = string.sub(s, 1, cut - 1)
 		end

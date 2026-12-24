@@ -164,6 +164,26 @@ do
 	check(calls.filter - b5 <= 40, "at most 40 filter calls for one partner view")
 end
 
+-- A special day's prompts reach the partner (they aren't in Prompts.all()).
+do
+	Server._reset()
+	local xmas = Prompts.special["2026-12-25"]
+	local out = Server.preparePublic({
+		rounds = {
+			["2026-12-25"] = {
+				answers = { "Rudolph", "Hot cocoa", "Carrot", "The Grinch", "Open presents" },
+				submittedAt = 1766700000,
+				prompts = table.clone(xmas),
+			},
+		},
+	}, LEAH, FINLEY)
+	local r = out.rounds["2026-12-25"]
+	check(r ~= nil and r.prompts ~= nil, "special prompts are kept")
+	for i = 1, 5 do
+		eq(r.prompts and r.prompts[i], xmas[i], "special prompt arrives whole")
+	end
+end
+
 print(`samebrain server: {passed} passed, {failed} failed`)
 if failed > 0 then
 	error("samebrain server tests failed")

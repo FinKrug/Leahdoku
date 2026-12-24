@@ -98,7 +98,7 @@ test("registry lists the seven games in hub order", function()
 		table.insert(ids, def.id)
 	end
 	check(
-		table.concat(ids, ",") == "leahdoku,leahdle,hive,zip,pairs,memory,samebrain",
+		table.concat(ids, ",") == "leahdoku,samebrain,leahdle,hive,zip,pairs,memory",
 		"order: " .. table.concat(ids, ",")
 	)
 	local screens = {}
@@ -106,7 +106,7 @@ test("registry lists the seven games in hub order", function()
 		table.insert(screens, def.screen)
 	end
 	check(
-		table.concat(screens, ",") == "Game,Leahdle,Hive,Zip,Pairs,Memory,SameBrain",
+		table.concat(screens, ",") == "Game,SameBrain,Leahdle,Hive,Zip,Pairs,Memory",
 		"screens: " .. table.concat(screens, ",")
 	)
 	check(Games.byId.leahdoku.lobby == "LeahdokuLobby", "Leahdoku has its own lobby")
@@ -132,7 +132,7 @@ test("every game has a name, blurb, real icon, accent and three how-to cards", f
 end)
 
 test("saveIds are every game but Leahdoku, each with a save-module loader", function()
-	check(table.concat(Games.saveIds, ",") == "leahdle,hive,zip,pairs,memory,samebrain", "ids")
+	check(table.concat(Games.saveIds, ",") == "samebrain,leahdle,hive,zip,pairs,memory", "ids")
 	check(table.concat(GameSaves.loaderIds(), ",") == "hive,leahdle,memory,pairs,samebrain,zip", "loaders")
 	check(Games.usesGameSave("zip") and not Games.usesGameSave("leahdoku"), "usesGameSave")
 	check(not Games.usesGameSave("nope") and not Games.usesGameSave(5), "unknown ids")

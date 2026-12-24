@@ -45,6 +45,19 @@ do
 		check(seenKey[key] == nil, `near-duplicate prompts: "{p}" / "{seenKey[key]}"`)
 		seenKey[key] = p
 	end
+	-- Special days: 5 prompts each, none of them used anywhere else.
+	for day, list in Prompts.special do
+		check(Logic.isDayKey(day), "special day key: " .. day)
+		eq(#list, Logic.PER_DAY, "special day has 5 prompts: " .. day)
+		for _, p in list do
+			local n = utf8.len(p) or 999
+			check(n <= Save.MAX_PROMPT_CHARS, "special prompt too long: " .. p)
+			local key = Logic.normalize(p)
+			check(seenKey[key] == nil, `special prompt repeats another: "{p}"`)
+			seenKey[key] = p
+		end
+	end
+	check(Prompts.special["2026-12-25"] ~= nil, "Christmas 2026 has its own round")
 	eq(#Prompts.personal, 0, "personal prompts ship empty (examples are commented out)")
 	check(#Prompts.practice == 2, "practice has 2 prompts")
 	for _, item in Prompts.practice do

@@ -87,7 +87,9 @@ local function cleanPrompts(raw: any): { string }?
 		if type(p) ~= "string" then
 			return nil
 		end
-		p = SameBrainLogic.cleanAnswer(string.sub(p, 1, 400))
+		-- One character over the limit is kept so a prompt that's too long is refused below,
+		-- not quietly cut.
+		p = SameBrainLogic.cleanAnswer(p, SameBrainSave.MAX_PROMPT_CHARS + 1)
 		local n = utf8.len(p) or #p
 		if p == "" or n > SameBrainSave.MAX_PROMPT_CHARS then
 			return nil

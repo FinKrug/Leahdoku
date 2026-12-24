@@ -58,6 +58,35 @@ local list: { GameDef } = {
 		},
 	},
 	{
+		id = "samebrain",
+		name = "Same Brain",
+		blurb = "Do you two think alike?",
+		screen = "SameBrain",
+		icon = "usagi",
+		accent = 6,
+		hasUnlimited = false,
+		hasPractice = true,
+		hasHint = false,
+		timeless = true,
+		howTo = {
+			{
+				title = "Five prompts",
+				body = "You both get the same five prompts, like \"Name a fruit\". "
+					.. "Type one answer for each, with 25 seconds per prompt.",
+			},
+			{
+				title = "Think alike",
+				body = "Once you've both played, your answers show side by side. "
+					.. "Matching answers score points.",
+			},
+			{
+				title = "Bonus and veto",
+				body = "A good answer the other one didn't think of earns a bonus. "
+					.. "You can veto any of their answers that don't count.",
+			},
+		},
+	},
+	{
 		id = "leahdle",
 		name = "Leahdle",
 		blurb = "Guess the secret five-letter word",
@@ -193,35 +222,6 @@ local list: { GameDef } = {
 				title = "Quick and clever",
 				body = "Match every pair to finish. Fewer moves and a faster time "
 					.. "are your best scores.",
-			},
-		},
-	},
-	{
-		id = "samebrain",
-		name = "Same Brain",
-		blurb = "Do you two think alike?",
-		screen = "SameBrain",
-		icon = "usagi",
-		accent = 6,
-		hasUnlimited = false,
-		hasPractice = true,
-		hasHint = false,
-		timeless = true,
-		howTo = {
-			{
-				title = "Five prompts",
-				body = "You both get the same five prompts, like \"Name a fruit\". "
-					.. "Type one answer for each, with 25 seconds per prompt.",
-			},
-			{
-				title = "Think alike",
-				body = "Once you've both played, your answers show side by side. "
-					.. "Matching answers score points.",
-			},
-			{
-				title = "Bonus and veto",
-				body = "A good answer the other one didn't think of earns a bonus. "
-					.. "You can veto any of their answers that don't count.",
 			},
 		},
 	},

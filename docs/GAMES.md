@@ -10,12 +10,12 @@ in pure logic modules, typed Luau, tabs, double quotes).
 | id | Name | Screen name | Who builds it |
 | --- | --- | --- | --- |
 | `leahdoku` | Leahdoku | `Game` (existing) | already built |
+| `samebrain` | Same Brain | `SameBrain` | same-brain agent |
 | `leahdle` | Leahdle | `Leahdle` | words agent |
 | `hive` | Word hive | `Hive` | words agent |
 | `zip` | Zip | `Zip` | paths agent |
 | `pairs` | Connect the pairs | `Pairs` | paths agent |
 | `memory` | Memory match | `Memory` | memory agent |
-| `samebrain` | Same Brain | `SameBrain` | same-brain agent |
 
 Leahdle: Wordle-style 5-letter daily word + unlimited mode; on-screen keyboard; built-in word list.
 Word hive: Spelling Bee-style, 7 letters around a center letter, words of 4+ letters that use the center.
@@ -25,6 +25,7 @@ Memory match: flip cards to find sticker pairs; time and moves.
 Same Brain: two-player Krillion twist. Same daily prompts for both ("Name a fruit"), 25 s each,
 answers reveal side by side once both are done; points for matching answers, a bonus for valid
 answers the other missed; each player can veto the other's bad answers.
+`SameBrainPrompts.special[dayKey]` swaps in 5 themed prompts for one exact day (Dec 25, 2026 is Christmas-themed).
 
 Every game has: a daily shared puzzle (same for both players, turns over at midnight US Central via
 `Schema.dayKey`), an unlimited mode (Same Brain: daily only), its own stats, its own streaks, a

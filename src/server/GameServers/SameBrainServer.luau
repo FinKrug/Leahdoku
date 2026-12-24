@@ -41,6 +41,11 @@ local function knownPrompt(p: string): boolean
 		for _, text in SameBrainPrompts.all() do
 			set[text] = true
 		end
+		for _, list in SameBrainPrompts.special do
+			for _, text in list do
+				set[text] = true
+			end
+		end
 		promptSet = set
 	end
 	return (promptSet :: { [string]: boolean })[p] == true

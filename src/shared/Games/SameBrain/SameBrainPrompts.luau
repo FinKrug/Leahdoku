@@ -261,6 +261,20 @@ local personal: { string } = {
 }
 SameBrainPrompts.personal = personal
 
+-- Special days: these 5 prompts replace the usual pick on that exact day. They aren't part of
+-- the daily mix, so adding a day here doesn't reshuffle any other day. Give each day exactly 5
+-- prompts that aren't used anywhere else (a test checks this).
+local special: { [string]: { string } } = {
+	["2026-12-25"] = {
+		"One of Santa's reindeer",
+		"A Christmas drink",
+		"Something you'd put on a snowman",
+		"A Christmas movie character",
+		"Something you do on Christmas morning",
+	},
+}
+SameBrainPrompts.special = special
+
 -- Practice round (not part of the daily mix): the built-in "sample brain" answers. For the first
 -- prompt any of `answers` counts as the sample's answer, so a common guess shows a match.
 SameBrainPrompts.practice = {
@@ -285,7 +299,7 @@ SameBrainPrompts.practice = {
 	},
 }
 
--- Every daily prompt, in a stable order: general first, then personal.
+-- The daily mix, in a stable order: general first, then personal (no special-day prompts).
 function SameBrainPrompts.all(): { string }
 	local out = table.clone(SameBrainPrompts.general)
 	for _, p in SameBrainPrompts.personal do

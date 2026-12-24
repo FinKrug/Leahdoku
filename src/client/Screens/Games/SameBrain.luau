@@ -57,6 +57,10 @@ local function today(): string
 end
 
 local function dailyPrompts(day: string): { string }
+	local special = Prompts.special[day]
+	if special then
+		return table.clone(special)
+	end
 	local list = Logic.promptsForDay(day, Prompts.all(), Schema.gameDaySeed)
 	return list
 end
