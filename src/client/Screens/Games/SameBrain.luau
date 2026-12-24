@@ -1662,7 +1662,8 @@ function SameBrain.new(app: any)
 						ZIndex = 30,
 						Parent = stage,
 					})
-					create("UIStroke", { Color = colors.surface, Thickness = 5, Parent = burst })
+					local burstStroke: UIStroke =
+						create("UIStroke", { Color = colors.surface, Thickness = 5, Parent = burst })
 					Effects.pop(burst)
 					local y = row.AbsolutePosition.Y + row.AbsoluteSize.Y * 0.6
 						- stage.AbsolutePosition.Y
@@ -1671,7 +1672,12 @@ function SameBrain.new(app: any)
 					Effects.pop(theirs.tag)
 					task.delay(1.1, function()
 						if burst.Parent then
-							tween(burst, theme.tween.slow, { TextTransparency = 1, Rotation = 4 })
+							-- The outline doesn't fade with the text: fade it too, or it stays behind
+							-- as a white blob over the answers.
+							tween(burstStroke, theme.tween.slow, { Transparency = 1 })
+							tween(burst, theme.tween.slow, { TextTransparency = 1, Rotation = 4 }).Completed:Once(function()
+								burst:Destroy()
+							end)
 						end
 					end)
 					if data.practice then
