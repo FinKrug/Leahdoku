@@ -48,16 +48,16 @@ Game.welcomeNote = "I love you so much and I hope you like this game I made you!
 	.. "would like any changes done to it ever and it'll be just for the both of us! I love you!"
 	.. "\n\n- Finley"
 
--- Sound asset ids ("rbxassetid://123"). Leave "" for silence until the sounds are uploaded.
+-- Sound asset ids ("rbxassetid://123"). Leave "" for silence.
 Game.sounds = {
-	place = "",
-	mark = "",
-	clear = "",
-	ruleBreak = "",
-	regionFilled = "",
-	solved = "",
-	outOfHearts = "",
-	button = "",
+	place = "rbxassetid://85597112048383",
+	mark = "rbxassetid://89057115406665",
+	clear = "rbxassetid://83771611911264",
+	ruleBreak = "rbxassetid://129208480422339",
+	regionFilled = "rbxassetid://92411676378912",
+	solved = "rbxassetid://88321779967635",
+	outOfHearts = "rbxassetid://85529913970742",
+	button = "rbxassetid://135096725559084",
 }
 Game.soundVolume = 0.6
 
