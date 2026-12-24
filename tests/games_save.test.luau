@@ -214,11 +214,21 @@ end
 
 local OLD_FIELDS = { "version", "seenWelcome", "settings", "current", "stats", "recent", "daily" }
 
+-- Old saves load with every field identical, except that settings gain `music` (added later,
+-- on by default).
+local function sameField(field: string, got: any, old: any): boolean
+	if field == "settings" and old.music == nil then
+		old = table.clone(old)
+		old.music = true
+	end
+	return deepEqual(got, old)
+end
+
 test("a save from before the hub loads with every existing field identical", function()
 	local raw = oldSave()
 	local data: any = Schema.sanitize(raw)
 	for _, field in OLD_FIELDS do
-		check(deepEqual(data[field], raw[field]), `field {field} changed`)
+		check(sameField(field, data[field], raw[field]), `field {field} changed`)
 	end
 	check(type(data.games) == "table", "games added")
 	for _, id in Games.saveIds do
@@ -229,6 +239,16 @@ test("a save from before the hub loads with every existing field identical", fun
 	check(deepEqual(Schema.sanitize(data), data), "sanitize is stable")
 end)
 
+test("the music setting is on by default, keeps off, and ignores junk", function()
+	check(Schema.defaults().settings.music == true, "on by default")
+	local raw = oldSave()
+	check(Schema.sanitize(raw).settings.music == true, "old saves get music on")
+	raw.settings.music = false
+	check(Schema.sanitize(raw).settings.music == false, "off is kept")
+	raw.settings.music = "loud"
+	check(Schema.sanitize(raw).settings.music == true, "junk becomes the default")
+end)
+
 test("an old save survives a SaveStore load / save / load round trip", function()
 	Fake.reset()
 	local raw = oldSave()
@@ -236,14 +256,14 @@ test("an old save survives a SaveStore load / save / load round trip", function(
 	local data: any, handle = SaveStore.load(101)
 	assert(handle, "handle")
 	for _, field in OLD_FIELDS do
-		check(deepEqual(data[field], raw[field]), `loaded field {field} changed`)
+		check(sameField(field, data[field], raw[field]), `loaded field {field} changed`)
 	end
 	check(SaveStore.save(handle, data, true), "saved")
 	local stored = Fake.records["u_101"]
 	check(type(stored.games) == "table" and stored.games.zip ~= nil, "games stored")
 	local again: any = SaveStore.load(101)
 	for _, field in OLD_FIELDS do
-		check(deepEqual(again[field], raw[field]), `reloaded field {field} changed`)
+		check(sameField(field, again[field], raw[field]), `reloaded field {field} changed`)
 	end
 end)
 
@@ -1228,7 +1248,7 @@ test("runs: old saves (no runs) still load with every existing field identical",
 	}
 	local data: any = Schema.sanitize(raw)
 	for _, field in OLD_FIELDS do
-		check(deepEqual(data[field], raw[field]), `field {field} changed`)
+		check(sameField(field, data[field], raw[field]), `field {field} changed`)
 	end
 	local z = data.games.zip
 	check(deepEqual(z.stats, { played = 3, won = 2, bestTime = 50 }), "stats identical")
@@ -1246,7 +1266,7 @@ test("runs: old saves (no runs) still load with every existing field identical",
 	check(SaveStore.save(handle, loaded, true), "saved")
 	local again: any = SaveStore.load(104)
 	for _, field in OLD_FIELDS do
-		check(deepEqual(again[field], oldSave()[field]), `reloaded field {field} changed`)
+		check(sameField(field, again[field], oldSave()[field]), `reloaded field {field} changed`)
 	end
 	check(deepEqual(again.dailyRun, loaded.dailyRun), "dailyRun stored")
 end)

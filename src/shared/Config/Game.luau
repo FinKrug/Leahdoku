@@ -61,4 +61,8 @@ Game.sounds = {
 }
 Game.soundVolume = 0.6
 
+-- Background music: one looping track. Leave "" for no music. She can turn it off in Settings.
+Game.music = "rbxassetid://91798961566630"
+Game.musicVolume = 0.25 -- quieter than the sound effects
+
 return Game

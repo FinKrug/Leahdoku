@@ -1,5 +1,5 @@
 --!strict
--- Settings: Leahdoku's play style and auto-cross, sound, haptics (all games), and a way back to
+-- Settings: Leahdoku's play style and auto-cross, sound, music, haptics (all games), and a way back to
 -- Leahdoku's how-to-play cards. (Each hub game has its own How to play in its lobby.)
 
 local Settings = {}
@@ -135,7 +135,10 @@ function Settings.new(app: any)
 			app.audio:play("button")
 		end
 	end)
-	local hapticsRow = row("Haptics", feelCard, 3, function(on: boolean)
+	local musicRow = row("Music", feelCard, 3, function(on: boolean)
+		app.data:setSettings({ music = on }) -- Audio listens and fades it in or out
+	end)
+	local hapticsRow = row("Haptics", feelCard, 4, function(on: boolean)
 		app.data:setSettings({ haptics = on })
 		if on then
 			app.haptics:tap()
@@ -167,6 +170,7 @@ function Settings.new(app: any)
 		classicRow.set(s.playStyle == "classic")
 		autoXRow.set(s.autoX)
 		soundRow.set(s.sound)
+		musicRow.set(s.music)
 		hapticsRow.set(s.haptics)
 		scroll.CanvasPosition = Vector2.zero
 	end

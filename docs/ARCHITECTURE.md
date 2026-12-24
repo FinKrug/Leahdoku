@@ -37,6 +37,7 @@ File naming (Rojo): `Foo.luau` = ModuleScript, `Foo.server.luau` = Script, `Foo.
     playStyle = "classic",      -- "classic" (3 hearts) | "relaxed"
     autoX = false,              -- auto-cross cells ruled out by a placed piece
     sound = true,
+    music = true,               -- background music (saves from before it existed get true)
     haptics = true,
     pieceMode = "mixPieces",    -- "mixPieces" | "mixBoards" | "favorite"
     favorite = "chiikawa",      -- character id used in "favorite" mode
@@ -154,7 +155,7 @@ The server sanitizes every payload with `Save/Schema`, keeps the profile in memo
 | `UI/Toast.luau` | `Toast.show(app, { image?, text })`: a card that slides down for 5 s over any screen. Used for partner solves. |
 | `Services/DataClient.luau` | Local copy of the save + debounced sends to the server. Nothing is sent unless `canSave`. `getPartner(maxAge?)` (reuses a fresh-enough answer, shares overlapping asks, falls back to the last good answer) and `onPartnerSolved(fn)` are for the together features. Hub games: `gameSave(id)`, `saveGameCurrent(id, current | false)` (debounced), `recordGameResult(id, result) -> isBest`, `saveGameExtra(id, extra)`, `markGameHelpSeen(id)`. |
 | `Services/CharacterService.luau` | Character list for this device (avatar headshots resolved), picks characters for a board. |
-| `Services/Audio.luau` | `play(name)`; silent when the sound id is empty or sound is off. |
+| `Services/Audio.luau` | `play(name)`; silent when the sound id is empty or sound is off. `updateMusic()` fades the looping background music in or out to match `settings.music`. |
 | `Services/Haptics.luau` | `tap()`, `thud()`, `celebrate()`; respects the haptics setting. |
 | `Game/Session.luau` | Pure game state: marks, pieces, conflicts, hearts, undo, win check, serialize. No UI. |
 | `Game/BoardView.luau` | Draws the board and handles tap / long-press / drag input; animates pieces. |

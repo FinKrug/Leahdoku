@@ -34,6 +34,7 @@ export type Settings = {
 	playStyle: string,
 	autoX: boolean,
 	sound: boolean,
+	music: boolean, -- background music (added later: old saves get true)
 	haptics: boolean,
 	pieceMode: string,
 	favorite: string,
@@ -509,6 +510,7 @@ function Schema.defaultSettings(): Settings
 		playStyle = "classic",
 		autoX = false,
 		sound = true,
+		music = true,
 		haptics = true,
 		pieceMode = "mixPieces",
 		favorite = "chiikawa",
@@ -564,6 +566,9 @@ function Schema.sanitizeSettings(raw: any): Settings
 	end
 	if type(raw.sound) == "boolean" then
 		s.sound = raw.sound
+	end
+	if type(raw.music) == "boolean" then
+		s.music = raw.music
 	end
 	if type(raw.haptics) == "boolean" then
 		s.haptics = raw.haptics
