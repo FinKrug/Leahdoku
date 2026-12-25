@@ -41,7 +41,7 @@ local list: { Character } = {
 	{ id = "sticker_03", name = "Alien", group = "Stickers", image = img(129720955293508) },
 	{ id = "sticker_04", name = "Chihuahua", group = "Stickers", image = img(103410130272834) },
 	{ id = "sticker_05", name = "Donkey", group = "Stickers", image = img(73708042115245) },
-	{ id = "sticker_06", name = "Happy Dog", group = "Stickers", image = img(138832175684621) },
+	{ id = "sticker_06", name = "Mable's pearly whites", group = "Stickers", image = img(138832175684621) },
 	{ id = "sticker_07", name = "Donkey Grin", group = "Stickers", image = img(82291415944531) },
 	{ id = "sticker_08", name = "Princess Monkey", group = "Stickers", image = img(126611654353483) },
 	{ id = "sticker_09", name = "Avatar", group = "Stickers", image = img(120563207849629) },
