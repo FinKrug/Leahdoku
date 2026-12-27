@@ -41,6 +41,7 @@ SameBrainServer._studio = nil :: boolean?
 local cache: { [string]: string } = {}
 local cacheSize = 0
 local stats = { filtered = 0, cached = 0, failed = 0 }
+local lastFailure = "" -- why the last filter call failed (for the server log)
 
 local promptSet: { [string]: boolean }? = nil
 local function knownPrompt(p: string): boolean
@@ -100,6 +101,7 @@ function SameBrainServer.filterAnswer(
 	end)
 	if not ok or type(result) ~= "string" then
 		stats.failed += 1
+		lastFailure = tostring(result)
 		return HIDDEN
 	end
 	local clean = SameBrainLogic.cleanAnswer(result)
@@ -172,13 +174,14 @@ end
 local shared: { [string]: Shown } = {} -- what this server knows is in the store
 
 -- Filters `fromUserId`'s finished rounds for `toUserId` and stores the filtered copies. Call it
--- while `fromUserId` is in this server. Yields; does nothing for rounds already done.
-function SameBrainServer.shareAnswers(fromUserId: number, toUserId: number, extra: any)
+-- while `fromUserId` is in this server. Yields; does nothing for rounds already done. Returns
+-- false when something is still missing and it's worth trying again shortly.
+function SameBrainServer.shareAnswers(fromUserId: number, toUserId: number, extra: any): boolean
 	local public = SameBrainSave.publicExtra(extra)
 	local ds = SameBrainJudge.store()
 	-- Studio doesn't really filter text, so its copies must never reach the live game.
 	if public == nil or next(public.rounds) == nil or not ds or inStudio() then
-		return
+		return true
 	end
 	local key = shownKey(fromUserId, toUserId)
 	if shared[key] == nil then
@@ -186,23 +189,32 @@ function SameBrainServer.shareAnswers(fromUserId: number, toUserId: number, extr
 			return ds:GetAsync(key)
 		end)
 		if not ok then
-			return -- tried again after the next round or on the next visit
+			return false
 		end
 		shared[key] = cleanShown(raw)
 	end
 	local known = shared[key]
 	local fresh: Shown = {}
+	local hidden = 0
 	for day, round in public.rounds do
 		if not isShared(known[day], round.answers) then
 			local shown: { string } = {}
 			for i, text in round.answers do
 				shown[i] = SameBrainServer.filterAnswer(text, fromUserId, toUserId, day)
+				if shown[i] == HIDDEN then
+					hidden += 1
+				end
 			end
 			fresh[day] = { answers = round.answers, shown = shown }
 		end
 	end
 	if next(fresh) == nil then
-		return
+		return true
+	end
+	if hidden > 0 then
+		SameBrainJudge._warn(
+			`[SameBrain] {hidden} answers of {fromUserId} couldn't be filtered: {lastFailure}`
+		)
 	end
 	local ok, err = pcall(function()
 		ds:UpdateAsync(key, function(old: any): any
@@ -221,8 +233,10 @@ function SameBrainServer.shareAnswers(fromUserId: number, toUserId: number, extr
 	end)
 	if not ok then
 		shared[key] = nil
-		warn(`[SameBrain] could not save filtered answers: {err}`)
+		SameBrainJudge._warn(`[SameBrain] could not save filtered answers: {err}`)
+		return false
 	end
+	return hidden == 0
 end
 
 -- Fills in the answers this server couldn't filter from the stored copies.

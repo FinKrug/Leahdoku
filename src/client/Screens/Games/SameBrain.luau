@@ -1516,7 +1516,8 @@ function SameBrain.new(app: any)
 
 	local function setAnswerText(label: TextLabel, answer: string)
 		if Logic.isHidden(answer) then
-			label.Text = "(hidden by Roblox's filter)"
+			-- Not censored, just not ready: see SameBrainServer.shareAnswers.
+			label.Text = `(shows up after {partnerName} opens the game again)`
 			label.TextColor3 = colors.textMuted
 		elseif answer == "" then
 			label.Text = "(skipped)"

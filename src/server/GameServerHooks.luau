@@ -13,7 +13,8 @@
 --
 --   shareAnswers(fromUserId, toUserId, extra)
 --     Called while `fromUserId` is in this server: once after their save loads, and each time
---     they finish that game (before the partner hears about it). May yield. Same Brain filters
+--     they finish that game (before the partner hears about it). May yield; returns false to be
+--     called again shortly. Same Brain filters
 --     its answers here, because Roblox can't filter text whose author isn't in the server.
 --
 -- Modules are required once, at server start (loadAll), so their top-level setup runs early.
@@ -168,17 +169,24 @@ function GameServerHooks.prepareSummary(
 	return true
 end
 
--- Runs one game's shareAnswers hook (if any). Yields; never errors.
-function GameServerHooks.share(gameId: string, fromUserId: number, toUserId: number, games: any)
+-- Runs one game's shareAnswers hook (if any). Yields; never errors. False = try again shortly.
+function GameServerHooks.share(
+	gameId: string,
+	fromUserId: number,
+	toUserId: number,
+	games: any
+): boolean
 	local module = GameServerHooks.module(gameId)
 	local g = if type(games) == "table" then games[gameId] else nil
 	if module == nil or type(module.shareAnswers) ~= "function" or type(g) ~= "table" then
-		return
+		return true
 	end
-	local ok, err = pcall(module.shareAnswers, fromUserId, toUserId, g.extra)
+	local ok, result = pcall(module.shareAnswers, fromUserId, toUserId, g.extra)
 	if not ok then
-		warn(`[GameServerHooks] {gameId}.shareAnswers failed: {err}`)
+		warn(`[GameServerHooks] {gameId}.shareAnswers failed: {result}`)
+		return false
 	end
+	return result ~= false
 end
 
 -- Tests only: set a game's cached hook module (a table, "none" or "broken"), or nil to look it

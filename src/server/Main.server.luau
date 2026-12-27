@@ -37,6 +37,7 @@ local SHUTDOWN_TIMEOUT = 25 -- seconds BindToClose waits for the final saves
 local MAX_CALLS_PER_SECOND = 20 -- per remote, per player; extra calls are dropped
 -- A finished game is written to the DataStore right away (then announced), at most this often.
 local ANNOUNCE_SAVE_GAP = 6
+local SHARE_DELAYS = { 0, 5, 15, 40 } -- seconds before each try at GameServerHooks.share on joining
 
 -- A loaded player. `dirty` means the in-memory save has changes not yet in the DataStore.
 type Profile = {
@@ -127,14 +128,21 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	profiles[player] = profile
+	-- Text of theirs that the partner may read gets prepared now, while they're here (Roblox may
+	-- not be ready for a player who only just joined, so it's tried a few times).
+	local partnerId = GameConfig.partnerOf(player.UserId)
 	for _, id in Games.saveIds do
-		task.spawn(
-			GameServerHooks.share,
-			id,
-			player.UserId,
-			GameConfig.partnerOf(player.UserId),
-			data.games
-		)
+		task.spawn(function()
+			for _, delay in SHARE_DELAYS do
+				task.wait(delay)
+				if
+					profiles[player] ~= profile
+					or GameServerHooks.share(id, player.UserId, partnerId, profile.data.games)
+				then
+					return
+				end
+			end
+		end)
 	end
 end
 

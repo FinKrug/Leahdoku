@@ -180,33 +180,62 @@ local function writeStored(storeKey: string, mine: Verdict): Verdict
 	return final
 end
 
-local function askModel(storeKey: string, question: string, open: { number }): { number }?
-	if os.clock() < retryAt then
-		return nil
-	end
+-- One request. Returns the YES indexes, or nil; `refused` = the model answered, but without clear
+-- verdicts (it won't discuss answers it finds inappropriate). nil without `refused` = no answer.
+local function askOnce(question: string, open: { number }): ({ number }?, boolean, string)
 	local ok, reply = pcall(function()
 		return generator():GenerateTextAsync({ UserPrompt = question, MaxTokens = MAX_TOKENS })
 	end)
 	local text = if ok and type(reply) == "table" then reply.GeneratedText else nil
+	if type(text) ~= "string" or text == "" then
+		return nil, false, tostring(if ok then "empty reply" else reply)
+	end
 	local yes = SameBrainJudge.parse(text, open)
-	if yes == nil then
-		retryAt = os.clock() + RETRY_SECONDS
-		SameBrainJudge._warn(
-			`[SameBrain] AI judge unavailable, using the rules only: {if ok then text else reply}`
-		)
+	return yes, yes == nil, text
+end
+
+type Ask = (open: { number }) -> string
+
+-- Asks about everything at once. If the model refuses, one answer is usually to blame, so it's
+-- asked again item by item and only the refused ones are left to the rules.
+local function askModel(storeKey: string, ask: Ask, open: { number }): { number }?
+	if os.clock() < retryAt then
 		return nil
 	end
-	print(`[SameBrain] AI judged {#open} answers for {storeKey}, {#yes} the same`)
+	local yes, refused, detail = askOnce(ask(open), open)
+	local skipped = 0
+	if refused then
+		yes = {}
+		for _, i in open do
+			local one, oneRefused, oneDetail = askOnce(ask({ i }), { i })
+			if one then
+				table.move(one, 1, #one, #(yes :: { number }) + 1, yes :: { number })
+			elseif oneRefused then
+				skipped += 1
+			else
+				yes, detail = nil, oneDetail
+				break
+			end
+		end
+	end
+	if yes == nil then
+		retryAt = os.clock() + RETRY_SECONDS
+		SameBrainJudge._warn(`[SameBrain] AI judge unavailable, using the rules only: {detail}`)
+		return nil
+	end
+	print(
+		`[SameBrain] AI judged {#open - skipped} of {#open} answers for {storeKey}, {#yes} the same`
+	)
 	return yes
 end
 
 -- The saved verdict, else the model's (saved right away). nil if neither can be had now.
-local function decide(storeKey: string, question: string, open: { number }): Verdict?
+local function decide(storeKey: string, question: string, ask: Ask, open: { number }): Verdict?
 	local stored = readStored(storeKey, question)
 	if stored then
 		return stored
 	end
-	local yes = askModel(storeKey, question, open)
+	local yes = askModel(storeKey, ask, open)
 	return if yes then writeStored(storeKey, { key = question, yes = yes }) else nil
 end
 
@@ -226,7 +255,10 @@ function SameBrainJudge.matches(
 		return matched
 	end
 	local storeKey = string.format("%s_%d_%d", day, low, high)
-	local question = SameBrainJudge.question(prompts, a, b, open)
+	local function ask(items: { number }): string
+		return SameBrainJudge.question(prompts, a, b, items)
+	end
+	local question = ask(open)
 
 	local waited = 0
 	while inflight[storeKey] and waited < INFLIGHT_TIMEOUT do
@@ -235,7 +267,7 @@ function SameBrainJudge.matches(
 	local known: Verdict? = verdicts[storeKey]
 	if known == nil or known.key ~= question then
 		inflight[storeKey] = true
-		known = decide(storeKey, question, open)
+		known = decide(storeKey, question, ask, open)
 		inflight[storeKey] = nil
 		if known then
 			verdicts[storeKey] = known
