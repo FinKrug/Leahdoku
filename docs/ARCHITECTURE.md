@@ -132,7 +132,7 @@ GetPartner 3 per 6 s).
 `GetPartner`'s `summary.games[id] = { stats, daily, runs, public? }`, where `public` is the game's
 `publicExtra(extra)`, passed through the game's optional server hook before sending:
 `src/server/GameServers/<Screen>Server.luau` exporting `preparePublic(public, fromUserId,
-toUserId)` (found by `GameServerHooks.luau`, required at server start, pcall'd, 12 s timeout; on
+toUserId, viewerExtra?)` (found by `GameServerHooks.luau`, required at server start, pcall'd, 12 s timeout; on
 error, timeout or a module that fails to load, that game's `public` is sent as nil). The client
 cleans `public` again with the game's `sanitizePublic` (or the generic plain copy).
 
@@ -212,7 +212,7 @@ Screen = {
 
 - Tap cycles a cell: empty → ✕ → piece → empty. Long-press places a piece directly. Dragging from an empty cell paints ✕ over empty cells; dragging from a ✕ erases ✕s.
 - A piece conflicts with another piece in the same row, column or region, or touching (8 neighbors).
-- Classic: placing a piece that conflicts with an existing piece costs a heart (and the piece stays, glowing red). At 0 hearts the board is lost: offer Restart (same seed) or New puzzle.
+- Classic: placing a piece on a cell that isn't part of the (unique) answer costs a heart; the piece isn't placed and the cell is crossed instead (`kind = "wrong"`). At 0 hearts the board is lost: offer Restart (same seed) or New puzzle.
 - Relaxed: no hearts; conflicts glow red.
 - Auto-✕ (setting): placing a piece crosses every empty cell it rules out; removing it does not undo those (undo does).
 - Solved when there are exactly `size` pieces and no conflicts.

@@ -4,8 +4,9 @@
 --   promptsForDay(dayKey, pool, seedFn?) -> { string }   the day's 5 prompts (same for both)
 --   cleanAnswer(text) -> string                          trimmed, one line, <= 32 characters
 --   normalize(text) -> string                            the comparison key
---   isMatch(a, b) -> boolean                             "same brain?" for two answers
---   score(a, b, aVetoes, bVetoes) -> Score               points, matches and sync for a round
+--   isMatch(a, b, prompt?) -> boolean                    "same brain?" for two answers, by rules
+--   score(a, b, aVetoes, bVetoes, how?) -> Score         points, matches and sync for a round
+--                                                        (how.matched: the server's verdicts)
 --
 -- Prompt rotation: the pool is cut into "cycles" of floor(N / 5) days. Within a cycle every
 -- prompt is used at most once. The positions of a cycle are grouped into blocks of 10 days;
@@ -227,8 +228,7 @@ local function singular(w: string): string
 	then
 		w = string.sub(w, 1, -3)
 	elseif
-		string.sub(w, -1) == "s"
-		and not string.match(w, "[siu]s$") -- glass, cactus, tennis
+		string.sub(w, -1) == "s" and not string.match(w, "[siu]s$") -- glass, cactus, tennis
 	then
 		w = string.sub(w, 1, -2)
 	end
@@ -239,23 +239,54 @@ local function singular(w: string): string
 	return w
 end
 
+-- Typed punctuation that phones swap in (curly quotes, long dashes, special spaces).
+local TYPOGRAPHY: { [number]: string } = {
+	[0x2018] = "'",
+	[0x2019] = "'", -- the iPhone keyboard's apostrophe
+	[0x201B] = "'",
+	[0x02BC] = "'",
+	[0x201C] = " ",
+	[0x201D] = " ",
+	[0x2010] = "-",
+	[0x2011] = "-",
+	[0x2013] = " ",
+	[0x2014] = " ",
+	[0x2026] = " ",
+	[0x00A0] = " ",
+	[0x202F] = " ",
+	[0x3000] = " ",
+}
+
+local function isEmoji(code: number): boolean
+	return (code >= 0x1F000 and code <= 0x1FAFF)
+		or (code >= 0x2600 and code <= 0x27BF)
+		or (code >= 0x2B00 and code <= 0x2BFF)
+		or code == 0xFE0F -- emoji style
+		or code == 0x200D -- joiner
+end
+
 local ARTICLES = { ["a"] = true, ["an"] = true, ["the"] = true }
 
 -- Everything normalize does except synonyms.
-local function baseKey(raw: any): string
-	local s = SameBrainLogic.cleanAnswer(raw)
+local function baseKey(raw: any, maxChars: number?): string
+	local s = SameBrainLogic.cleanAnswer(raw, maxChars)
 	if s == "" then
 		return ""
 	end
 	local parts: { string } = {}
+	local emoji: { string } = {}
 	for _, code in utf8.codes(s) do
-		local mapped = ACCENTS[code]
+		local mapped = ACCENTS[code] or TYPOGRAPHY[code]
 		if mapped then
 			table.insert(parts, mapped)
+		elseif isEmoji(code) then
+			if code ~= 0xFE0F then
+				table.insert(emoji, utf8.char(code))
+			end
 		elseif code < 128 then
 			table.insert(parts, string.char(code))
 		else
-			table.insert(parts, utf8.char(code)) -- other scripts and emoji stay as they are
+			table.insert(parts, utf8.char(code)) -- other scripts stay as they are
 		end
 	end
 	s = string.lower(table.concat(parts))
@@ -263,6 +294,9 @@ local function baseKey(raw: any): string
 	s = string.gsub(s, "['`]", "") -- don't -> dont, mcdonald's -> mcdonalds
 	s = string.gsub(s, "%-", "") -- spider-man -> spiderman
 	s = string.gsub(s, "%p", " ")
+	if not string.find(s, "%S") then
+		return table.concat(emoji) -- decoration next to words, but an answer on its own
+	end
 	local words: { string } = {}
 	for w in string.gmatch(s, "%S+") do
 		table.insert(words, w)
@@ -276,39 +310,232 @@ local function baseKey(raw: any): string
 	return table.concat(words, " ")
 end
 
--- Small list of answers that mean the same thing (whole answers; normalized at load below).
-local SYNONYM_PAIRS: { [string]: string } = {
-	["french fry"] = "fry",
-	["doughnut"] = "donut",
-	["tv"] = "television",
-	["pop"] = "soda",
-	["soda pop"] = "soda",
-	["bunny"] = "rabbit",
-	["kitty"] = "cat",
-	["hamburger"] = "burger",
-	["cheeseburger"] = "burger",
-	["choc chip"] = "chocolate chip",
-	["mac n cheese"] = "mac and cheese",
-	["mac cheese"] = "mac and cheese",
-	["macaroni and cheese"] = "mac and cheese",
-	["xmas"] = "christmas",
-	["tshirt"] = "shirt",
-	["t shirt"] = "shirt",
-}
+-- Answers that mean the same thing: { the name used for comparing, other names... }. Whole
+-- answers, any spelling baseKey accepts. Only sure things belong here, because a rule match can't
+-- be undone; the server's AI judge (SameBrainJudge) handles the rest. A name may be in one group
+-- only (a test checks this).
+SameBrainLogic.SYNONYM_GROUPS = {
+	-- Food and drinks
+	{ "fry", "french fry" },
+	{ "donut", "doughnut" },
+	{ "soda", "pop", "soda pop", "soft drink" },
+	{ "coke", "coca cola" },
+	{ "mountain dew", "mtn dew" },
+	{ "dr pepper", "doctor pepper" },
+	{ "hot chocolate", "hot cocoa", "cocoa" },
+	{ "orange juice", "oj" },
+	{ "boba", "bubble tea", "boba tea" },
+	{ "burger", "hamburger", "cheeseburger" },
+	{ "chocolate chip", "choc chip" },
+	{ "mint chocolate chip", "mint chip", "mint choc chip" },
+	{ "chocolate chip cookie", "choc chip cookie" },
+	{ "cookies and cream", "cookies n cream", "cookies & cream" },
+	{ "mac and cheese", "mac n cheese", "mac cheese", "macaroni and cheese" },
+	{
+		"pbj",
+		"pb and j",
+		"pb&j",
+		"peanut butter and jelly",
+		"peanut butter jelly",
+		"peanut butter and jelly sandwich",
+	},
+	{ "peanut butter", "pb" },
+	{ "grilled cheese", "grilled cheese sandwich" },
+	{ "ketchup", "catsup", "tomato ketchup" },
+	{ "mayo", "mayonnaise" },
+	{ "barbecue", "bbq", "barbeque" },
+	{ "barbecue sauce", "bbq sauce", "barbeque sauce" },
+	{ "guacamole", "guac" },
+	{ "avocado", "avo" },
+	{ "potato chip", "chip", "crisps" },
+	{ "frozen yogurt", "froyo" },
+	{ "m&m", "m&ms", "m and m", "mms", "mnm", "mnms" },
+	{ "reeses", "reeses cup", "reeses peanut butter cup", "peanut butter cup" },
+	{ "hot cheetos", "flamin hot cheetos", "flaming hot cheetos" },
+	{ "mcdonalds", "mcd", "mickey ds" },
+	{ "chick fil a", "chic fil a", "chickfila" },
+	{ "burger king", "bk" },
+	{ "kfc", "kentucky fried chicken" },
+	{ "dairy queen", "dq" },
+	{ "starbucks", "sbux" },
+
+	-- Animals
+	{ "rabbit", "bunny", "bunny rabbit" },
+	{ "cat", "kitty", "kitty cat" },
+	{ "dog", "doggy", "doggie", "doggo" },
+	{ "puppy", "pup", "puppy dog" },
+	{ "hippo", "hippopotamus" },
+	{ "rhino", "rhinoceros" },
+	{ "chimp", "chimpanzee" },
+	{ "ladybug", "ladybird" },
+	{ "firefly", "lightning bug" },
+	{ "orca", "killer whale" },
+	{ "cougar", "mountain lion", "puma" },
+	{ "t rex", "tyrannosaurus rex", "tyrannosaurus" },
+	{ "labrador", "lab", "labrador retriever" },
+	{ "golden retriever", "golden" },
+	{ "yorkie", "yorkshire terrier" },
+	{ "dachshund", "wiener dog", "weiner dog" },
+	{ "french bulldog", "frenchie" },
+	{ "husky", "siberian husky" },
+
+	-- Characters and games
+	{ "mickey", "mickey mouse" },
+	{ "minnie", "minnie mouse" },
+	{ "donald duck", "donald" },
+	{ "pooh", "winnie the pooh", "pooh bear", "winnie" },
+	{ "buzz", "buzz lightyear" },
+	{ "spongebob", "spongebob squarepants" },
+	{ "scooby", "scooby doo" },
+	{ "spiderman", "spidey", "peter parker" },
+	{ "batman", "bruce wayne" },
+	{ "superman", "clark kent" },
+	{ "iron man", "tony stark" },
+	{ "hulk", "incredible hulk" },
+	{ "peach", "princess peach" },
+	{ "donkey kong", "dk" },
+	{ "harry potter", "harry" },
+	{ "hermione", "hermione granger" },
+	{ "ron", "ron weasley" },
+	{ "dumbledore", "albus dumbledore" },
+	{ "snape", "severus snape" },
+	{ "voldemort", "lord voldemort" },
+	{ "malfoy", "draco", "draco malfoy" },
+	{ "grinch", "how the grinch stole christmas" },
+	{ "zelda", "legend of zelda" },
+	{ "smash bros", "smash", "super smash bros", "super smash brothers" },
+	{ "animal crossing", "acnh", "animal crossing new horizons" },
+	{ "dungeons and dragons", "dnd", "d&d" },
+
+	-- Places
+	{ "usa", "us", "united states", "united states of america", "america" },
+	{ "uk", "united kingdom", "great britain", "britain" },
+	{ "new york", "nyc", "new york city", "ny" },
+	{ "los angeles", "la" },
+	{ "san francisco", "sf" },
+	{ "las vegas", "vegas" },
+	{ "washington dc", "dc" },
+
+	-- Things
+	{ "television", "tv", "telly" },
+	{ "phone", "cell phone", "mobile phone", "smartphone" },
+	{ "fridge", "refrigerator" },
+	{ "couch", "sofa" },
+	{ "trash can", "garbage can", "trash bin" },
+	{ "airplane", "plane", "aeroplane" },
+	{ "bike", "bicycle" },
+	{ "motorcycle", "motorbike" },
+	{ "toilet paper", "tp" },
+	{ "vacuum", "vacuum cleaner" },
+	{ "hair dryer", "blow dryer" },
+	{ "microwave", "microwave oven" },
+	{ "shirt", "tshirt", "t shirt", "tee shirt" },
+	{ "pajamas", "pyjamas", "pjs", "jammies" },
+	{ "sunglasses", "shades", "sunnies" },
+	{ "purse", "handbag" },
+	{ "movie theater", "movie theatre", "cinema" },
+	{ "bathroom", "restroom", "washroom" },
+	{ "gray", "grey" },
+	{ "chevy", "chevrolet" },
+	{ "volkswagen", "vw" },
+	{ "mercedes", "mercedes benz", "benz" },
+	{ "lamborghini", "lambo" },
+
+	-- Holidays
+	{ "christmas", "xmas" },
+	{ "christmas tree", "xmas tree" },
+	{ "santa", "santa claus", "saint nick", "st nick", "father christmas" },
+	{ "rudolph", "rudolph the red nosed reindeer" },
+	{ "present", "gift" },
+	{ "fourth of july", "4th of july", "july 4th", "july fourth", "independence day" },
+	{ "valentines day", "valentines" },
+	{ "st patricks day", "saint patricks day", "st pattys day", "st paddys day" },
+
+	-- School, jobs, sports, everyday things to do
+	{ "math", "maths", "mathematics" },
+	{ "pe", "gym", "gym class", "physical education" },
+	{ "computer science", "cs", "comp sci" },
+	{ "chemistry", "chem" },
+	{ "biology", "bio" },
+	{ "vet", "veterinarian" },
+	{ "police officer", "cop", "policeman", "police" },
+	{ "firefighter", "fireman" },
+	{ "lawyer", "attorney" },
+	{ "ping pong", "table tennis" },
+	{ "r&b", "rnb" },
+	{ "brush teeth", "brush my teeth", "brush your teeth", "brushing my teeth", "brushing teeth" },
+	{ "shower", "take a shower", "showering" },
+	{ "sleep", "sleeping" },
+	{ "nap", "take a nap", "napping" },
+	{ "read", "reading", "read a book" },
+	{ "draw", "drawing" },
+	{ "paint", "painting" },
+	{ "cook", "cooking" },
+	{ "bake", "baking" },
+	{ "swim", "swimming" },
+	{ "run", "running" },
+	{ "dance", "dancing" },
+	{ "sing", "singing" },
+	{ "video game", "gaming", "playing video games" },
+	{ "open presents", "opening presents", "open gifts", "opening gifts", "unwrap presents" },
+	{ "rain", "raining", "rainy" },
+	{ "snow", "snowing", "snowy" },
+	{ "wind", "windy" },
+
+	-- Numbers
+	{ "1", "one" },
+	{ "2", "two" },
+	{ "3", "three" },
+	{ "4", "four" },
+	{ "5", "five" },
+	{ "6", "six" },
+	{ "7", "seven" },
+	{ "8", "eight" },
+	{ "9", "nine" },
+	{ "10", "ten" },
+} :: { { string } }
 
 local SYNONYMS: { [string]: string } = {}
-for from, to in SYNONYM_PAIRS do
-	local target = baseKey(to)
-	local key = baseKey(from)
-	SYNONYMS[key] = target
-	SYNONYMS[(string.gsub(key, " ", ""))] = target
+for _, group in SameBrainLogic.SYNONYM_GROUPS do
+	local target = baseKey(group[1])
+	for _, name in group do
+		local key = baseKey(name)
+		SYNONYMS[key] = target
+		SYNONYMS[(string.gsub(key, " ", ""))] = target
+	end
+end
+
+local function canonical(key: string): string
+	return SYNONYMS[key] or SYNONYMS[(string.gsub(key, " ", ""))] or key
 end
 
 -- The comparison key: lowercase, no accents, no punctuation, single spaces, no leading
 -- a/an/the, simple singular words, synonyms applied. Empty for blank or punctuation-only text.
 function SameBrainLogic.normalize(raw: any): string
+	return canonical(baseKey(raw))
+end
+
+-- Prompt words that change what an answer is ("hot dog" isn't "dog").
+local KEEP_WORDS = { ["hot"] = true }
+
+-- normalize() without the words the prompt already says: for "An ice cream flavor",
+-- "strawberry ice cream" and "strawberry" are the same answer.
+local function normalizeFor(raw: any, prompt: string?): string
 	local key = baseKey(raw)
-	return SYNONYMS[key] or SYNONYMS[(string.gsub(key, " ", ""))] or key
+	if prompt == nil or key == "" then
+		return canonical(key)
+	end
+	local said: { [string]: boolean } = {}
+	for word in string.gmatch(baseKey(prompt, 80), "%S+") do
+		said[word] = not KEEP_WORDS[word]
+	end
+	local kept: { string } = {}
+	for word in string.gmatch(key, "%S+") do
+		if not said[word] then
+			table.insert(kept, word)
+		end
+	end
+	return canonical(if #kept > 0 then table.concat(kept, " ") else key)
 end
 
 -- Edit distance is at most 1 for a typo we accept: one inserted or missing letter, or two
@@ -392,12 +619,7 @@ function SameBrainLogic.isHidden(raw: any): boolean
 	return raw == SameBrainLogic.HIDDEN
 end
 
--- "Same brain?" Blank, punctuation-only and hidden answers never match.
-function SameBrainLogic.isMatch(a: any, b: any): boolean
-	if SameBrainLogic.isHidden(a) or SameBrainLogic.isHidden(b) then
-		return false
-	end
-	local ka, kb = SameBrainLogic.normalize(a), SameBrainLogic.normalize(b)
+local function sameKey(ka: string, kb: string): boolean
 	if ka == "" or kb == "" then
 		return false
 	end
@@ -410,6 +632,16 @@ function SameBrainLogic.isMatch(a: any, b: any): boolean
 		return true -- ice cream / icecream
 	end
 	return oneTypo(sa, sb)
+end
+
+-- "Same brain?" by the rules alone. Blank, punctuation-only and hidden answers never match.
+-- `prompt` (optional) lets an answer repeat the prompt's own words.
+function SameBrainLogic.isMatch(a: any, b: any, prompt: string?): boolean
+	if SameBrainLogic.isHidden(a) or SameBrainLogic.isHidden(b) then
+		return false
+	end
+	return sameKey(SameBrainLogic.normalize(a), SameBrainLogic.normalize(b))
+		or (prompt ~= nil and sameKey(normalizeFor(a, prompt), normalizeFor(b, prompt)))
 end
 
 -- Counts for points: anything typed (even if the server hid it from the other player).
@@ -432,7 +664,7 @@ export type Score = {
 	vetoedB: { boolean },
 }
 
-local function vetoSet(list: any): { [number]: boolean }
+local function indexSet(list: any): { [number]: boolean }
 	local set: { [number]: boolean } = {}
 	if type(list) == "table" then
 		for _, v in list do
@@ -448,9 +680,19 @@ end
 -- bVetoes: indexes of A's answers that B vetoed. A match is 3 points for each player (a veto
 -- can't undo a match); an answered, unmatched answer is 1 point for its owner unless the other
 -- player vetoed it.
-function SameBrainLogic.score(a: { string }, b: { string }, aVetoes: any, bVetoes: any): Score
-	local vetoByA = vetoSet(aVetoes)
-	local vetoByB = vetoSet(bVetoes)
+-- how.matched: prompts the server judged the same (it sees both unfiltered answers and has the AI
+-- judge); they count on top of what the rules match here. how.prompts: the day's prompts.
+function SameBrainLogic.score(
+	a: { string },
+	b: { string },
+	aVetoes: any,
+	bVetoes: any,
+	how: { matched: { number }?, prompts: { string }? }?
+): Score
+	local judged = indexSet(how and how.matched)
+	local prompts = how and how.prompts
+	local vetoByA = indexSet(aVetoes)
+	local vetoByB = indexSet(bVetoes)
 	local result: Score = {
 		matches = {},
 		matchCount = 0,
@@ -464,7 +706,7 @@ function SameBrainLogic.score(a: { string }, b: { string }, aVetoes: any, bVetoe
 	}
 	for i = 1, SameBrainLogic.PER_DAY do
 		local ai, bi = a[i] or "", b[i] or ""
-		local match = SameBrainLogic.isMatch(ai, bi)
+		local match = judged[i] == true or SameBrainLogic.isMatch(ai, bi, prompts and prompts[i])
 		result.matches[i] = match
 		result.bonusA[i] = false
 		result.bonusB[i] = false

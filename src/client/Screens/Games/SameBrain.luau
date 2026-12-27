@@ -12,7 +12,8 @@
 -- coming back resumes; a prompt whose 25 s ran out while away counts as skipped. A finished
 -- round goes into `extra.rounds[day]` (saveGameExtra) and recordGameResult announces it.
 -- The partner's answers arrive through getPartner() -> summary.games.samebrain.public, already
--- run through Roblox's text filter by the server (SameBrainServer.preparePublic).
+-- run through Roblox's text filter by the server (SameBrainServer.preparePublic), with `matched`:
+-- the prompts where the server's rules or AI judge say both answers mean the same thing.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -270,11 +271,11 @@ function SameBrain.howToCards(app: any): { any }
 		{
 			title = "Think alike",
 			body = "When you've both played, your answers are revealed side by side. "
-				.. "The same answer is Same brain! and 3 points each. Small typos and plurals "
-				.. "still count.",
+				.. "The same answer is Same brain! and 3 points each. Typos and other names for "
+				.. "the same thing count too. An AI checks the tricky ones, so it can slip up.",
 			demo = function(frame: Frame)
-				local left = demoBubble(app, frame, "Pizza", UDim2.fromScale(0.27, 0.6), 110)
-				local right = demoBubble(app, frame, "pizza!", UDim2.fromScale(0.73, 0.6), 110)
+				local left = demoBubble(app, frame, "Coke", UDim2.fromScale(0.27, 0.6), 120)
+				local right = demoBubble(app, frame, "coca-cola", UDim2.fromScale(0.73, 0.6), 120)
 				local burst: TextLabel = create("TextLabel", {
 					BackgroundTransparency = 1,
 					Text = "Same brain!",
@@ -403,6 +404,7 @@ type RevealData = {
 	theirs: { string },
 	myVetoes: { number },
 	theirVetoes: { number },
+	matched: { number }?, -- from the server (nil in practice)
 }
 
 function SameBrain.new(app: any)
@@ -417,6 +419,7 @@ function SameBrain.new(app: any)
 	local partnerId: number = app.config.partnerOf(myId)
 	local partnerName: string = app.config.names[partnerId] or "your person"
 	local partnerPublic: Save.Extra = { rounds = {} }
+	local partnerKnown = false -- true once the server has answered with their rounds
 
 	local visible = false
 	local state = "idle"
@@ -516,6 +519,7 @@ function SameBrain.new(app: any)
 		local games = if type(summary) == "table" then summary.games else nil
 		local g = if type(games) == "table" then games[GAME_ID] else nil
 		partnerPublic = Save.sanitizePublic(if type(g) == "table" then g.public else nil)
+		partnerKnown = true
 		return true
 	end
 
@@ -647,6 +651,7 @@ function SameBrain.new(app: any)
 			theirs = theirs.answers,
 			myVetoes = mine.vetoes,
 			theirVetoes = theirs.vetoes,
+			matched = theirs.matched,
 		}
 	end
 
@@ -661,7 +666,8 @@ function SameBrain.new(app: any)
 	local startPractice: () -> ()
 
 	-- Past rounds: the last HISTORY_DAYS days before today, tap a finished one to look again.
-	local function historyCard(parent: Instance, order: number)
+	-- Returns the card, so a screen that opens before the partner's rounds arrive can redraw it.
+	local function historyCard(parent: Instance, order: number): Frame
 		local card = ui.card(parent, order)
 		text(card, "Past rounds", 1, {
 			font = theme.fonts.heading,
@@ -682,11 +688,13 @@ function SameBrain.new(app: any)
 				local status: string
 				local sync: number? = nil
 				if mine and theirs then
-					local s = Logic.score(mine.answers, theirs.answers, mine.vetoes, theirs.vetoes)
+					local how = { matched = theirs.matched, prompts = mine.prompts }
+					local s =
+						Logic.score(mine.answers, theirs.answers, mine.vetoes, theirs.vetoes, how)
 					sync = s.sync
 					status = `{s.sync}% in sync`
 				elseif mine then
-					status = `{partnerName} missed it`
+					status = if partnerKnown then `{partnerName} missed it` else "…"
 				else
 					status = "You missed this one"
 				end
@@ -758,6 +766,7 @@ function SameBrain.new(app: any)
 				align = Enum.TextXAlignment.Left,
 			})
 		end
+		return card
 	end
 
 	------------------------------------------------------------------------------------------
@@ -859,13 +868,15 @@ function SameBrain.new(app: any)
 				end)
 			end,
 		})
-		historyCard(column, 2)
+		local history = historyCard(column, 2)
 		task.spawn(function()
 			status.Text = `Checking on {partnerName}…`
 			fetchPartner()
 			if not alive(token) then
 				return
 			end
+			history:Destroy()
+			historyCard(column, 2) -- now with their answers, so past rounds can be opened
 			if partnerPublic.rounds[today()] then
 				status.Text = `{partnerName} already played today. Their answers are waiting!`
 			else
@@ -1378,7 +1389,7 @@ function SameBrain.new(app: any)
 		text(
 			card,
 			`Your answers are locked in! You'll get a pop-up when {partnerName} is done, `
-				.. "then come back here to compare.",
+				.. "then open Same Brain again to compare.",
 			3,
 			{ color = colors.textMuted }
 		)
@@ -1524,7 +1535,10 @@ function SameBrain.new(app: any)
 		if data.practice then
 			coach("Now the fun part: your answers next to theirs. Tap to see each one.")
 		end
-		local score = Logic.score(data.mine, data.theirs, data.myVetoes, data.theirVetoes)
+		local score = Logic.score(data.mine, data.theirs, data.myVetoes, data.theirVetoes, {
+			matched = data.matched,
+			prompts = data.prompts,
+		})
 		local index = 0
 		local step: () -> ()
 
@@ -1726,6 +1740,7 @@ function SameBrain.new(app: any)
 		local myVetoes = table.clone(data.myVetoes)
 		local theirVetoes = table.clone(data.theirVetoes)
 		local theirs = data.theirs
+		local matched = data.matched
 
 		local _, column = ui.page(stage, 480)
 
@@ -1901,9 +1916,15 @@ function SameBrain.new(app: any)
 			rows[i] = refs
 		end
 
-		local current = Logic.score(data.mine, theirs, myVetoes, theirVetoes)
+		local function scoreNow(): Logic.Score
+			return Logic.score(data.mine, theirs, myVetoes, theirVetoes, {
+				matched = matched,
+				prompts = data.prompts,
+			})
+		end
+		local current = scoreNow()
 		render = function(animate: boolean)
-			local s = Logic.score(data.mine, theirs, myVetoes, theirVetoes)
+			local s = scoreNow()
 			local before = current
 			current = s
 			scoreText.Text = `You {s.scoreA}  ·  {theirName} {s.scoreB}`
@@ -2038,6 +2059,7 @@ function SameBrain.new(app: any)
 						theirs = theirs,
 						myVetoes = myVetoes,
 						theirVetoes = theirVetoes,
+						matched = matched,
 					})
 				end,
 			})
@@ -2048,8 +2070,15 @@ function SameBrain.new(app: any)
 				onClick = goBack,
 			})
 			historyCard(column, 40)
+			text(
+				column,
+				"Roblox's AI helps spot answers that mean the same thing. It can make mistakes.",
+				50,
+				{ size = theme.textSize.small - 1, color = colors.textMuted }
+			)
 
-			-- The partner's vetoes (and filtered answers) can change after the reveal.
+			-- The partner's vetoes, the filtered answers and the AI's verdict can change after the
+			-- reveal.
 			local day = data.day :: string
 			every(token, SUMMARY_POLL_SECONDS, function()
 				fetchPartner()
@@ -2060,6 +2089,7 @@ function SameBrain.new(app: any)
 				if fresh then
 					theirVetoes = fresh.vetoes
 					theirs = fresh.answers
+					matched = fresh.matched or matched
 					for i, refs in rows do
 						setAnswerText(refs.theirLabel, theirs[i] or "")
 					end

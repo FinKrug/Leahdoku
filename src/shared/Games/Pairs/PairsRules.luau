@@ -6,9 +6,9 @@
 --                clears the line). On a cell of a line: cuts that line back to there and keeps
 --                drawing it. Starts a stroke (one undo step).
 --   step(cell)   the finger moved onto a neighbor of the line's end: extend. Onto a cell of
---                the same line: retract to it. Onto another line: cuts that line (it comes
---                back if she backs off again during the same stroke, like Flow). Onto the
---                matching sticker: the pair is connected. Other stickers block.
+--                the same line: retract to it. Onto the matching sticker: the pair is
+--                connected. Other lines and other stickers block: drawing one line never
+--                changes another.
 --   release()    finger up: ends the stroke.
 --   undo / clear / hint, serialize / fromSave, validate.
 --
@@ -27,8 +27,7 @@ export type Result = {
 	pair: number?, -- the pair the result is about
 	cell: number?,
 	completed: number?, -- the pair this move connected
-	cut: { number }, -- other pairs whose lines this move cut
-	restored: { number }, -- other pairs whose lines this move gave back
+	cut: { number }, -- hint only: other pairs whose lines it cut to make room
 	solved: boolean,
 }
 
@@ -44,7 +43,7 @@ type Data = {
 	lines: { { number } }, -- lines[k]: cells from one of pair k's stickers
 	owner: { [number]: number }, -- cell -> pair whose line covers it
 	active: number?, -- pair being drawn
-	strokeStart: { { number } }?, -- every line when the stroke began (undo + cut/restore)
+	strokeStart: { { number } }?, -- every line when the stroke began (for undo)
 	history: { { { number } } },
 	solved: boolean,
 }
@@ -60,7 +59,6 @@ local function result(kind: string, changed: boolean): Result
 		cell = nil,
 		completed = nil,
 		cut = {},
-		restored = {},
 		solved = false,
 	}
 end
@@ -178,43 +176,6 @@ function PairsRules._rebuildOwner(self: State)
 	self.solved = solved and self:coveredCount() == self.total
 end
 
--- During a stroke, every other line is its stroke-start self cut short just before the first
--- cell the active line now covers. That makes cuts heal when she backs off again.
-function PairsRules._settleOthers(self: State, r: Result)
-	local k = self.active
-	local base = self.strokeStart
-	if not k or not base then
-		self:_rebuildOwner()
-		return
-	end
-	local mine: { [number]: boolean } = {}
-	for _, cell in self.lines[k] do
-		mine[cell] = true
-	end
-	for j, line in self.lines do
-		if j ~= k then
-			local from: { number } = base[j] or {}
-			local keep = #from
-			for i, cell in from do
-				if mine[cell] then
-					keep = i - 1
-					break
-				end
-			end
-			local before = #line
-			if keep ~= before or not sameLine(line, table.move(from, 1, keep, 1, {})) then
-				self.lines[j] = table.move(from, 1, keep, 1, {})
-				if keep < before then
-					table.insert(r.cut, j)
-				else
-					table.insert(r.restored, j)
-				end
-			end
-		end
-	end
-	self:_rebuildOwner()
-end
-
 -- Would a forward move from `from` into `to` be allowed for the active line?
 function PairsRules.canEnter(self: State, from: number, to: number): boolean
 	local k = self.active
@@ -229,6 +190,10 @@ function PairsRules.canEnter(self: State, from: number, to: number): boolean
 		return false
 	end
 	if self:isComplete(k) and from == line[#line] then
+		return false
+	end
+	local other = self.owner[to]
+	if other and other ~= k then
 		return false
 	end
 	local ep = self.puzzle.endpointOf[to]
@@ -258,7 +223,7 @@ function PairsRules.press(self: State, cell: number): Result
 		r.active = true
 		r.pair = ep
 		r.cell = cell
-		self:_settleOthers(r)
+		self:_rebuildOwner()
 		return r
 	end
 	local k = self.owner[cell]
@@ -272,7 +237,7 @@ function PairsRules.press(self: State, cell: number): Result
 		r.active = true
 		r.pair = k
 		r.cell = cell
-		self:_settleOthers(r)
+		self:_rebuildOwner()
 		return r
 	end
 	return result("none", false)
@@ -294,7 +259,7 @@ function PairsRules.step(self: State, cell: number): Result
 		local r = result("retract", true)
 		r.pair = k
 		r.cell = cell
-		self:_settleOthers(r)
+		self:_rebuildOwner()
 		return r
 	end
 	if not ZipGrid.adjacent(self.n, head, cell) then
@@ -304,9 +269,10 @@ function PairsRules.step(self: State, cell: number): Result
 		return result("none", false) -- connected: only backing up moves it
 	end
 	local ep = self.puzzle.endpointOf[cell]
-	if ep and ep ~= k then
+	local other = if ep and ep ~= k then ep else self.owner[cell]
+	if other and other ~= k then
 		local r = result("blocked", false)
-		r.pair = ep
+		r.pair = other
 		r.cell = cell
 		return r
 	end
@@ -317,7 +283,7 @@ function PairsRules.step(self: State, cell: number): Result
 	if ep == k then
 		r.completed = k
 	end
-	self:_settleOthers(r)
+	self:_rebuildOwner()
 	r.solved = self.solved
 	return r
 end

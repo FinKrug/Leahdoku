@@ -3,12 +3,18 @@
 -- folder next to this module (src/server/GameServers/<Screen>Server.luau, where <Screen> is the
 -- game's `screen` in Config/Games, e.g. SameBrainServer). Every hook is optional.
 --
---   preparePublic(public, fromUserId, toUserId) -> any
+--   preparePublic(public, fromUserId, toUserId, viewerExtra?) -> any
 --     Called before a game's `public` (from its save module's publicExtra) is sent to the other
---     player in GetPartner. May yield (e.g. TextService filtering). It gets its own copy. If it
+--     player in GetPartner. May yield (e.g. TextService filtering). It gets its own copy.
+--     `viewerExtra` is the receiving player's own `extra` for the game (read-only). If it
 --     errors or takes longer than HOOK_TIMEOUT seconds, that game's `public` is sent as nil;
 --     GetPartner itself never breaks. Not called when `public` is nil. If the module exists
 --     but fails to load, `public` is sent as nil too (it may hold text that must be filtered).
+--
+--   shareAnswers(fromUserId, toUserId, extra)
+--     Called while `fromUserId` is in this server: once after their save loads, and each time
+--     they finish that game (before the partner hears about it). May yield. Same Brain filters
+--     its answers here, because Roblox can't filter text whose author isn't in the server.
 --
 -- Modules are required once, at server start (loadAll), so their top-level setup runs early.
 
@@ -76,7 +82,8 @@ function GameServerHooks.preparePublic(
 	gameId: string,
 	public: any,
 	fromUserId: number,
-	toUserId: number
+	toUserId: number,
+	viewerExtra: any?
 ): any?
 	if public == nil then
 		return nil
@@ -94,7 +101,7 @@ function GameServerHooks.preparePublic(
 	end
 	local state = { done = false, result = nil :: any }
 	task.spawn(function()
-		local ok, result = pcall(hook, public, fromUserId, toUserId)
+		local ok, result = pcall(hook, public, fromUserId, toUserId, viewerExtra)
 		if ok then
 			state.result = result
 		else
@@ -114,9 +121,15 @@ function GameServerHooks.preparePublic(
 end
 
 -- Passes every game's `public` in a summary (Schema.Summary) through its hook, all games at
--- once. Changes `summary` in place, so give it a copy of anything cached. Returns true when
--- every hook finished in time.
-function GameServerHooks.prepareSummary(summary: any, fromUserId: number, toUserId: number): boolean
+-- once. `viewerGames` is `data.games` of the player who asked: each hook also gets that player's
+-- own `extra` for its game (read-only). Changes `summary` in place, so give it a copy of anything
+-- cached. Returns true when every hook finished in time.
+function GameServerHooks.prepareSummary(
+	summary: any,
+	fromUserId: number,
+	toUserId: number,
+	viewerGames: any?
+): boolean
 	if type(summary) ~= "table" or type(summary.games) ~= "table" then
 		return true
 	end
@@ -124,13 +137,15 @@ function GameServerHooks.prepareSummary(summary: any, fromUserId: number, toUser
 	for id, game in summary.games do
 		if type(game) == "table" and game.public ~= nil then
 			pending += 1
+			local own = if type(viewerGames) == "table" then viewerGames[id] else nil
 			task.spawn(function()
 				local ok, result = pcall(
 					GameServerHooks.preparePublic,
 					id,
 					game.public,
 					fromUserId,
-					toUserId
+					toUserId,
+					if type(own) == "table" then own.extra else nil
 				)
 				game.public = if ok then result else nil
 				pending -= 1
@@ -151,6 +166,19 @@ function GameServerHooks.prepareSummary(summary: any, fromUserId: number, toUser
 		return false
 	end
 	return true
+end
+
+-- Runs one game's shareAnswers hook (if any). Yields; never errors.
+function GameServerHooks.share(gameId: string, fromUserId: number, toUserId: number, games: any)
+	local module = GameServerHooks.module(gameId)
+	local g = if type(games) == "table" then games[gameId] else nil
+	if module == nil or type(module.shareAnswers) ~= "function" or type(g) ~= "table" then
+		return
+	end
+	local ok, err = pcall(module.shareAnswers, fromUserId, toUserId, g.extra)
+	if not ok then
+		warn(`[GameServerHooks] {gameId}.shareAnswers failed: {err}`)
+	end
 end
 
 -- Tests only: set a game's cached hook module (a table, "none" or "broken"), or nil to look it

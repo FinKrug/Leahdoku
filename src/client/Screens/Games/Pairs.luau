@@ -202,8 +202,8 @@ local function howToCards(app: any): { any }
 		},
 		{
 			title = "No crossing",
-			body = "Lines can't cross. Drawing over a line cuts it, so find a way around. "
-				.. "Drag back to undo a step.",
+			body = "Lines can't cross, so find a way around. Drag back to undo a step, "
+				.. "or tap a sticker to clear its line.",
 			demo = function(parent: Frame)
 				-- 4×4: pair 1 along row 2 (cells 5-7), pair 2 from the top (2) to the bottom (14).
 				local board = demoBoard(app, parent, 4, { { 5, 7 }, { 2, 14 } })
@@ -217,24 +217,16 @@ local function howToCards(app: any): { any }
 					if not demoTrace(board, 1, { 5, 6, 7 }, tinted, alive, 0.28) then
 						return false
 					end
-					-- Pair 2 cuts straight through pair 1...
+					-- Pair 2 runs into pair 1 and stops...
 					demoDraw(board, 2, { 2 }, tinted)
 					if not alive(0.3) then
 						return false
 					end
-					demoDraw(board, 2, { 2, 6 }, tinted)
-					demoDraw(board, 1, { 5 }, tinted)
-					board:shake(7)
-					if not alive(0.7) then
+					board:flash(6, app.theme.colors.bad)
+					if not alive(1.4) then
 						return false
 					end
-					-- ...backs off (pair 1 comes back) and goes around instead.
-					demoDraw(board, 2, { 2 }, tinted)
-					demoDraw(board, 1, { 5, 6, 7 }, tinted)
-					board:setLine("1", { 5, 6, 7 }, colorFor(1), { knob = false })
-					if not alive(0.4) then
-						return false
-					end
+					-- ...so it goes around instead.
 					local around = { 2, 3, 4, 8, 12, 16, 15, 14 }
 					if not demoTrace(board, 2, around, tinted, alive, 0.22) then
 						return false
@@ -660,12 +652,13 @@ function PairsScreen.new(app: any)
 				app.audio:play("ruleBreak")
 				app.haptics:thud()
 				if r.cell then
-					board:shake(r.cell)
+					if puzzle.endpointOf[r.cell] then
+						board:shake(r.cell)
+					else
+						board:flash(r.cell, colors.bad) -- another pair's line is in the way
+					end
 				end
 			end
-		end
-		if #r.cut > 0 then
-			sound("clear")
 		end
 		if r.solved then
 			onWin()

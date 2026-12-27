@@ -501,7 +501,14 @@ function GameLobby.new(app: any)
 		myRow.frame.Visible = mine ~= nil or theirs ~= nil
 		partnerRow.frame.Visible = mine ~= nil or theirs ~= nil
 
-		if mine then
+		if mine and d.reviewDaily then
+			-- Finished, but there's more to see: her answers, then the comparison once both played.
+			dailyButton.Visible = true
+			dailyButton.Text = if theirs then "See how you compare" else "See your answers"
+			dailyInfo.Text = if theirs
+				then "You've both played today. Did you think alike?"
+				else `Done for today! You can compare once {partnerName} has played.`
+		elseif mine then
 			dailyButton.Visible = false
 			dailyInfo.Text = "Done for today! A new one comes at midnight (Central time)."
 		else

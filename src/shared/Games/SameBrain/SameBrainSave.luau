@@ -14,7 +14,9 @@
 --   `vetoes` are indexes (1..5) of the PARTNER's answers this player vetoed for that day.
 --
 -- public (what the partner may see; only fully submitted rounds, newest PUBLIC_ROUNDS):
---   { rounds = { [day] = { answers, vetoes, submittedAt, prompts? } } }
+--   { rounds = { [day] = { answers, vetoes, submittedAt, prompts?, matched? } } }
+--   `matched` is added by the server (SameBrainServer) once both have played that day: the
+--   prompts (1..5) where both answers mean the same thing. It's never stored in a save.
 
 local SameBrainLogic = require(script.Parent.SameBrainLogic)
 
@@ -33,6 +35,7 @@ export type Round = {
 	vetoes: { number },
 	submittedAt: number,
 	prompts: { string }?,
+	matched: { number }?, -- only in a partner's public view
 }
 export type Extra = { rounds: { [string]: Round } }
 export type Current = {
@@ -56,7 +59,8 @@ local function cleanAnswers(raw: any, count: number): { string }
 	return out
 end
 
-local function cleanVetoes(raw: any): { number }
+-- A sorted list of prompt indexes (1..5) without repeats: vetoes, matches.
+local function cleanIndexes(raw: any): { number }
 	local out: { number } = {}
 	if type(raw) ~= "table" then
 		return out
@@ -106,7 +110,7 @@ function SameBrainSave.sanitizeRound(raw: any): Round?
 	end
 	return {
 		answers = cleanAnswers(raw.answers, PER_DAY),
-		vetoes = cleanVetoes(raw.vetoes),
+		vetoes = cleanIndexes(raw.vetoes),
 		submittedAt = if isInt(raw.submittedAt, 0, MAX_TIME) then raw.submittedAt else 0,
 		prompts = cleanPrompts(raw.prompts),
 	}
@@ -202,7 +206,14 @@ function SameBrainSave.sanitizePublic(raw: any): Extra
 	if type(raw) ~= "table" then
 		return { rounds = {} }
 	end
-	return { rounds = cleanRounds(raw.rounds, SameBrainSave.PUBLIC_ROUNDS, true) }
+	local rounds = cleanRounds(raw.rounds, SameBrainSave.PUBLIC_ROUNDS, true)
+	for day, round in rounds do
+		local matched = raw.rounds[day].matched
+		if type(matched) == "table" then
+			round.matched = cleanIndexes(matched)
+		end
+	end
+	return { rounds = rounds }
 end
 
 -- A copy of `extra` (any shape) with `round` stored for `day`, trimmed to MAX_ROUNDS.
@@ -220,7 +231,7 @@ function SameBrainSave.withVetoes(extra: any, day: string, vetoes: any): Extra
 	local base = SameBrainSave.sanitizeExtra(extra) or { rounds = {} }
 	local round = base.rounds[day]
 	if round then
-		round.vetoes = cleanVetoes(vetoes)
+		round.vetoes = cleanIndexes(vetoes)
 	end
 	return base
 end

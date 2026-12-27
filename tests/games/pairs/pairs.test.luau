@@ -239,7 +239,7 @@ do
 	eq(r.pair, 3, "blocked by pair 3")
 	s:release()
 
-	-- Crossing a line cuts it, and backing off during the same stroke heals it.
+	-- Another pair's line blocks: it never breaks, whatever is drawn into it.
 	s = PairsRules.new(p)
 	s:press(1)
 	for _, cell in { 2, 3, 4, 8 } do
@@ -248,21 +248,22 @@ do
 	s:release()
 	s:press(10)
 	s:step(6)
+	check(not s:canEnter(6, 2), "canEnter another line")
 	r = s:step(2)
-	eq(r.kind, "extend", "C crosses A")
-	check(table.find(r.cut, 1) ~= nil, "A was cut")
-	eq(#s.lines[1], 1, "A cut back before the crossing")
-	check(not s:isComplete(1), "A is no longer connected")
-	r = s:step(6)
-	eq(r.kind, "retract", "C backs off")
-	check(table.find(r.restored, 1) ~= nil, "A comes back")
-	check(s:isComplete(1), "A is connected again")
-	s:step(2)
+	eq(r.kind, "blocked", "C can't cross A")
+	eq(r.pair, 1, "blocked by A")
+	eq(r.cell, 2, "blocked at A's cell")
+	check(not r.changed, "a blocked step changes nothing")
+	eq(#s.lines[1], 5, "A keeps its whole line")
+	check(s:isComplete(1), "A is still connected")
+	eq(s:head(), 6, "C stays where it was")
+	eq(s:step(7).kind, "extend", "C can go another way in the same stroke")
+	eq(s:step(3).kind, "blocked", "and is blocked there too")
 	s:release()
-	eq(#s.lines[1], 1, "the cut sticks after the stroke")
+	check(s:isComplete(1), "A survives the stroke")
 	check(s:canUndo(), "can undo")
 	eq(s:undo().kind, "undo", "undo")
-	check(s:isComplete(1), "undo restores A")
+	check(s:isComplete(1), "undo keeps A")
 	eq(#s.lines[3], 0, "undo removes C's line")
 
 	-- Pressing a line's middle cuts it there and keeps drawing it; tapping a sticker clears.

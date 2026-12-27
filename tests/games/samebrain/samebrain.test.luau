@@ -227,6 +227,18 @@ local yes = {
 	{ "Pikachu", "pikachu " },
 	{ "café", "cafe" },
 	{ "Bunny", "rabbit" },
+	{ "PIZZA", "pizza" },
+	{ "Reese\u{2019}s", "reeses" }, -- the iPhone keyboard's curly apostrophe
+	{ "Pizza \u{1F355}", "pizza" },
+	{ "\u{2764}\u{FE0F}", "\u{2764}" }, -- an emoji on its own still counts
+	{ "Coke", "Coca-Cola" },
+	{ "hot cocoa", "Hot Chocolate" },
+	{ "NYC", "New York" },
+	{ "PB&J", "peanut butter and jelly" },
+	{ "M&M\u{2019}s", "m&ms" },
+	{ "7", "Seven" },
+	{ "Refrigerator", "fridge" },
+	{ "4th of July", "Fourth of July" },
 }
 
 local no = {
@@ -258,6 +270,11 @@ local no = {
 	{ "blue", "blueberry" },
 	{ "sun", "sunflower" },
 	{ "####", "####" },
+	{ "Coke", "Pepsi" },
+	{ "\u{1F355}", "\u{1F354}" },
+	{ "north dakota", "south dakota" },
+	{ "blueberry", "blackberry" },
+	{ "dog", "puppy" },
 }
 
 for _, pair in yes do
@@ -269,6 +286,36 @@ for _, pair in no do
 	check(not Logic.isMatch(pair[2], pair[1]), `should NOT match (rev): "{pair[2]}" / "{pair[1]}"`)
 end
 check(not Logic.isMatch(nil, nil), "nil never matches")
+
+-- Words the prompt already says don't matter; the rest still does.
+local FLAVOR = "An ice cream flavor"
+check(Logic.isMatch("Strawberry ice cream", "strawberry", FLAVOR), "prompt words are optional")
+check(Logic.isMatch("chocolate cake", "Chocolate", "A kind of cake"), "cake is optional")
+check(not Logic.isMatch("strawberry ice cream", "vanilla ice cream", FLAVOR), "flavors differ")
+check(not Logic.isMatch("ice cream", "vanilla", FLAVOR), "only prompt words: compared whole")
+check(not Logic.isMatch("strawberry ice cream", "strawberry"), "no prompt, no shortcut")
+check(not Logic.isMatch("hot dog", "dog", "Something hot"), "hot stays")
+check(not Logic.isMatch("", "", FLAVOR), "blanks never match with a prompt")
+
+-- Every name is in one synonym group only, and each group agrees with itself.
+do
+	local home: { [string]: number } = {}
+	for g, group in Logic.SYNONYM_GROUPS do
+		check(#group >= 2, `group {g} has names`)
+		for _, name in group do
+			check(home[name] == nil, `"{name}" is in one group only`)
+			home[name] = g
+			check(Logic.isMatch(name, group[1]), `"{name}" matches "{group[1]}"`)
+		end
+	end
+	for a, ga in home do
+		for b, gb in home do
+			if ga ~= gb and Logic.normalize(a) == Logic.normalize(b) then
+				check(false, `"{a}" and "{b}" are in different groups but compare equal`)
+			end
+		end
+	end
+end
 check(not Logic.isMatch(5, 5), "numbers never match")
 
 eq(Logic.levenshtein("kitten", "sitting"), 3, "levenshtein classic")
@@ -318,6 +365,11 @@ do
 	local h = Logic.score({ "banana", "", "", "", "" }, { "(hidden)", "", "", "", "" }, {}, {})
 	eq(h.matchCount, 0, "hidden never matches")
 	eq(h.scoreB, 1, "hidden answer keeps its bonus")
+	-- The server's verdicts count as matches (and junk in them is ignored).
+	local j2 = Logic.score(a, b, { 2 }, {}, { matched = { 2, 9 } })
+	eq(j2.matchCount, 2, "judged match counts")
+	check(j2.matches[2] and not j2.vetoedB[2], "a judged match can't be vetoed")
+	eq(j2.scoreA, 8, "judged match is 3 points")
 	-- Scores are symmetric: swapping players swaps the scores.
 	local r = Logic.score(b, a, { 5 }, { 2, 3 })
 	eq(r.scoreA, v.scoreB, "symmetric A")
@@ -479,6 +531,16 @@ do
 		rounds = { ["2026-12-25"] = { answers = { "(hidden)" }, submittedAt = 9 } },
 	})
 	eq(hid.rounds["2026-12-25"].answers[1], "(hidden)", "hidden answers pass through")
+
+	-- `matched` arrives cleaned, and is never kept in a save or passed on.
+	local judged = {
+		rounds = { ["2026-12-25"] = { answers = { "x" }, submittedAt = 9, matched = { 3, 1, 3, 9, "x" } } },
+	}
+	local view = Save.sanitizePublic(judged)
+	eq(table.concat(view.rounds["2026-12-25"].matched or {}, ","), "1,3", "matched cleaned")
+	eq((Save.sanitizeExtra(judged) :: any).rounds["2026-12-25"].matched, nil, "not in a save")
+	eq((Save.publicExtra(judged) :: any).rounds["2026-12-25"].matched, nil, "not from a save")
+	eq(hid.rounds["2026-12-25"].matched, nil, "absent stays absent")
 end
 
 do

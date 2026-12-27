@@ -24,7 +24,16 @@ Connect the pairs: Flow Free-style; link matching sticker pairs with lines until
 Memory match: flip cards to find sticker pairs; time and moves.
 Same Brain: two-player Krillion twist. Same daily prompts for both ("Name a fruit"), 25 s each,
 answers reveal side by side once both are done; points for matching answers, a bonus for valid
-answers the other missed; each player can veto the other's bad answers.
+answers the other missed; each player can veto the other's bad answers. The lobby keeps a button to
+the finished round (`reviewDaily` in the registry): her own answers, then the comparison.
+Matching: `SameBrainLogic.isMatch` has the rules (capitals, plurals, typos, `SYNONYM_GROUPS`, words
+the prompt already says). What they can't match goes to Roblox's `TextGenerator` on the server
+(`SameBrainJudge`), once per day; the verdict is saved in the DataStore `LeahdokuSameBrain_v1` so
+both players see the same result, and reaches the client as `matched` in the partner's round. If
+the model can't be reached, the rules decide and it's asked again later.
+Filtering: Roblox only filters text whose author is in the same server, so each player's answers are
+filtered for the other one while they're online (`SameBrainServer.shareAnswers`, on finishing a round
+and on joining) and the filtered copies are kept in the same DataStore for later.
 `SameBrainPrompts.special[dayKey]` swaps in 5 themed prompts for one exact day (Dec 25, 2026 is Christmas-themed).
 
 Every game has: a daily shared puzzle (same for both players, turns over at midnight US Central via
@@ -178,8 +187,9 @@ Remotes added by the foundation: `SaveGameCurrent {game, current}`, `RecordGameR
 Partner view: `summary.games[id] = { stats, daily, runs, public }` (plus Leahdoku's
 `summary.dailyRun`; runs are re-checked against the maps on arrival), where `public` comes from
 `<Name>Save.publicExtra(extra)`. If `src/server/GameServers/<Name>Server.luau` exists and exports
-`preparePublic(public, fromUserId, toUserId) -> any` (may yield), the server passes `public`
-through it before sending (Same Brain uses this to run TextService filtering). Errors there must
+`preparePublic(public, fromUserId, toUserId, viewerExtra?) -> any` (may yield), the server passes
+`public` through it before sending (`viewerExtra` is the receiving player's own `extra`). Same
+Brain uses this to run TextService filtering and to add `matched`, see below. Errors there must
 not break GetPartner (pcall; on failure send nil for that game's `public`).
 
 ## UI framework (foundation)

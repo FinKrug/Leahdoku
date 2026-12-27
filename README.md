@@ -29,7 +29,7 @@ Only two Roblox accounts can play: Finley (detonator_707) and Leah (505Leah). An
 - **Puzzle:**
   - Tap a cell to cycle empty → × → piece. Hold a cell to place a piece. Drag to paint ×s.
   - Difficulty is the logic needed, not the size. "Hard" means at least one "if a piece went here, that row would have nowhere to go" step. No puzzle ever needs guessing. A big Easy board can take a few seconds to build, so the next one is built quietly in the background while she plays.
-  - Undo and Restart. A timer, and 3 hearts in Classic mode: a piece that breaks a rule costs a heart and glows red.
+  - Undo and Restart. A timer, and 3 hearts in Classic mode: a piece in the wrong spot costs a heart and isn't placed (the cell gets a × instead).
   - Solving one shows the time and "New best!". Running out of hearts offers Try again or a new puzzle.
   - The board saves as she plays, so she can close the app and pick up where she left off.
 - **Characters:** turn characters on or off, and choose how pieces are picked:
@@ -54,7 +54,7 @@ Leahdoku/
       Save/              Schema.luau (save format, validation), GameSaves.luau (game saves)
       Net.luau           The remote events the client and server talk through
     server/              Runs on Roblox's servers: allowlist, saving, game hooks
-      GameServers/       Optional server code per game (Same Brain's text filtering)
+      GameServers/       Optional server code per game (Same Brain's text filtering and AI judge)
     client/              Runs on the player's device
       Screens/           Home (Today), lobbies, Leahdoku's Game, Characters, Settings
       Screens/Games/     One screen per hub game

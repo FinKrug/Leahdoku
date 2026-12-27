@@ -35,10 +35,12 @@ local REGIONS = {
 	{ 4, 4, 5, 5, 3 },
 	{ 5, 5, 5, 5, 5 },
 }
-local PUZZLE = { seed = 42, board = { size = 5, regions = REGIONS } }
+-- One valid answer (row -> column); classic mode only accepts pieces on these cells.
+local SOLUTION = { 4, 2, 5, 1, 3 }
+local PUZZLE = { seed = 42, board = { size = 5, regions = REGIONS }, solution = SOLUTION }
 
 local function fresh(style: string?, autoX: boolean?): any
-	return Session.new(PUZZLE, { playStyle = style or "classic", autoX = autoX == true })
+	return Session.new(PUZZLE, { playStyle = style or "relaxed", autoX = autoX == true })
 end
 
 local function hasPos(list: { { number } }, r: number, c: number): boolean
@@ -84,36 +86,39 @@ do
 	eq(s:togglePiece(3, 3).kind, "place", "togglePiece on ✕ places")
 end
 
--- Conflicts and hearts (classic) -----------------------------------------------------------
+-- Hearts (classic): a wrong cell costs one and the piece isn't placed -------------------------
 do
 	local s = fresh("classic")
 	eq(s.hearts, 3, "classic starts with 3 hearts")
-	local res = s:placePiece(1, 1)
-	check(not res.heartLost, "first piece costs nothing")
-	eq(#res.conflicts, 0, "no conflicts yet")
-	res = s:placePiece(1, 4) -- same row
-	check(res.heartLost, "same row costs a heart")
+	local res = s:placePiece(1, 4)
+	eq(res.kind, "place", "right cell places")
+	check(not res.heartLost and res.rejected == nil, "right cell costs nothing")
+
+	-- Breaks no rule, but isn't part of the answer: still wrong.
+	check(not s:pieceConflicts(3, 3), "(3,3) breaks no rule yet")
+	res = s:placePiece(3, 3)
+	eq(res.kind, "wrong", "wrong cell kind")
+	check(res.heartLost, "wrong cell costs a heart")
+	check(res.rejected ~= nil and res.rejected[1] == 3 and res.rejected[2] == 3, "rejected cell")
+	check(res.placed == nil, "nothing was placed")
+	eq(s.marks[3][3], "x", "the cell is crossed instead")
+	eq(#s:pieces(), 1, "still one piece")
 	eq(s.hearts, 2, "2 hearts left")
 	eq(res.hearts, 2, "result hearts")
-	eq(s.marks[1][4], "p", "conflicting piece stays")
-	eq(#res.conflicts, 2, "both pieces conflict")
-	eq(#res.newConflicts, 2, "both are new conflicts")
-	check(hasPos(res.conflicts, 1, 1) and hasPos(res.conflicts, 1, 4), "conflict cells")
-	local set = s:conflicts()
-	check(set[s:key(1, 1)] == true and set[s:key(1, 4)] == true, "conflicts() set")
+	eq(#res.conflicts, 0, "nothing glows")
 
-	res = s:placePiece(2, 2) -- touches (1,1) diagonally, same region as (1,1)
-	check(res.heartLost, "touching costs a heart")
-	eq(#res.newConflicts, 1, "only the new piece is a new conflict")
+	-- By tapping: empty -> cross -> refused (the cross stays).
+	s:cycle(2, 5)
+	res = s:cycle(2, 5)
+	eq(res.kind, "wrong", "second tap on a wrong cell is refused")
+	eq(s.marks[2][5], "x", "its cross stays")
+	eq(#res.changed, 0, "no mark changed")
 	eq(s.hearts, 1, "1 heart left")
 	check(not s.lost, "not lost with 1 heart")
+	s:undo()
+	eq(s.hearts, 1, "undo does not refund hearts")
 
-	-- removing a piece is free and clears its conflicts
-	res = s:cycle(1, 4)
-	check(not res.heartLost, "removing costs nothing")
-	check(not hasPos(res.conflicts, 1, 4), "removed piece no longer conflicts")
-
-	res = s:placePiece(5, 2) -- same column as (2,2)
+	res = s:togglePiece(5, 5)
 	check(res.heartLost and res.lost, "last heart loses")
 	check(s.lost, "session lost")
 	eq(s.hearts, 0, "0 hearts")
@@ -129,6 +134,28 @@ do
 	eq(s:marksString(), string.rep(".", 25), "restart clears marks")
 	check(not s:canUndo(), "restart clears undo")
 	eq(s:cycle(1, 1).kind, "mark", "input works after restart")
+
+	-- Taking a right piece off again is free.
+	s:placePiece(1, 4)
+	res = s:cycle(1, 4)
+	check(res.kind == "remove" and not res.heartLost, "removing costs nothing")
+end
+
+-- Conflicts (relaxed keeps pieces anywhere and reports them) ----------------------------------
+do
+	local s = fresh("relaxed")
+	eq(#s:placePiece(1, 1).conflicts, 0, "no conflicts yet")
+	local res = s:placePiece(1, 4) -- same row
+	eq(s.marks[1][4], "p", "conflicting piece stays")
+	eq(#res.conflicts, 2, "both pieces conflict")
+	eq(#res.newConflicts, 2, "both are new conflicts")
+	check(hasPos(res.conflicts, 1, 1) and hasPos(res.conflicts, 1, 4), "conflict cells")
+	local set = s:conflicts()
+	check(set[s:key(1, 1)] == true and set[s:key(1, 4)] == true, "conflicts() set")
+	res = s:placePiece(2, 2) -- touches (1,1) diagonally, same region as (1,1)
+	eq(#res.newConflicts, 1, "only the new piece is a new conflict")
+	res = s:cycle(1, 4)
+	check(not hasPos(res.conflicts, 1, 4), "removed piece no longer conflicts")
 end
 
 -- Relaxed: no hearts ------------------------------------------------------------------------
@@ -147,7 +174,7 @@ end
 
 -- Auto-✕ ------------------------------------------------------------------------------------
 do
-	local s = fresh("classic", true)
+	local s = fresh("relaxed", true)
 	s:cycle(1, 2) -- a ✕ that is already there must not be recorded again
 	local res = s:placePiece(1, 1)
 	eq(s.marks[1][1], "p", "autoX piece placed")
@@ -199,7 +226,7 @@ end
 
 -- Region filled without auto-✕ ---------------------------------------------------------------
 do
-	local s = fresh("classic", false)
+	local s = fresh("relaxed", false)
 	-- region 3 = (2,5) (3,4) (3,5) (4,5)
 	s:cycle(2, 5)
 	s:cycle(3, 4)
@@ -260,17 +287,6 @@ do
 	eq(s.marks[4][4], "x", "earlier paint kept")
 end
 
--- Hearts are not refunded by undo ------------------------------------------------------------
-do
-	local s = fresh("classic")
-	s:placePiece(1, 1)
-	s:placePiece(1, 5)
-	eq(s.hearts, 2, "heart lost")
-	s:undo()
-	eq(s.marks[1][5], ".", "undo removed the clash")
-	eq(s.hearts, 2, "undo does not refund hearts")
-end
-
 -- Solving with real generated puzzles ---------------------------------------------------------
 for size = 5, 10 do
 	local seed = 1000 + size * 7
@@ -321,8 +337,9 @@ do
 	local puzzle = Generator.generate(31337, 7)
 	local s = Session.new(puzzle, { playStyle = "classic", autoX = false })
 	s:cycle(1, 1)
-	s:placePiece(4, 4)
-	s:placePiece(4, 6) -- conflict, costs a heart
+	local right = puzzle.solution[4]
+	s:placePiece(4, right)
+	s:placePiece(5, right) -- wrong (same column), costs a heart and only leaves a cross
 	s:tick(42.7)
 	local chars = { "a", "b", "c", "d", "e", "f", "g", "extra" }
 	local cur = s:serialize(chars)
@@ -330,7 +347,8 @@ do
 	eq(cur.size, 7, "serialize size")
 	eq(#cur.marks, 49, "marks length")
 	eq(string.sub(cur.marks, 1, 1), "x", "marks row-major (1,1)")
-	eq(string.sub(cur.marks, 3 * 7 + 4, 3 * 7 + 4), "p", "marks row-major (4,4)")
+	eq(string.sub(cur.marks, 3 * 7 + right, 3 * 7 + right), "p", "marks row-major (row 4)")
+	eq(string.sub(cur.marks, 4 * 7 + right, 4 * 7 + right), "x", "refused piece saved as a cross")
 	eq(cur.elapsed, 42, "elapsed floored")
 	eq(cur.hearts, 2, "hearts saved")
 	eq(#cur.characters, 7, "characters trimmed to size")
@@ -343,7 +361,7 @@ do
 	eq(back.elapsed, 42, "round trip elapsed")
 	eq(back.hearts, 2, "round trip hearts")
 	check(not back.solved and not back.lost, "round trip state")
-	eq(#back:conflictList(), 2, "round trip conflicts")
+	eq(#back:conflictList(), 0, "round trip conflicts")
 	check(not back:canUndo(), "restored board has no undo history")
 
 	-- lost board restores as lost

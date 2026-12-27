@@ -22,6 +22,7 @@ export type GameDef = {
 	scoreLabel: string?, -- "points" / "moves"...; nil = time only
 	lowerScoreIsBetter: boolean?,
 	timeless: boolean?, -- results have no meaningful time or score (shown as "played")
+	reviewDaily: boolean?, -- a finished daily can be opened again (her answers, the comparison)
 	howTo: { HowToCard },
 }
 
@@ -68,6 +69,7 @@ local list: { GameDef } = {
 		hasPractice = true,
 		hasHint = false,
 		timeless = true,
+		reviewDaily = true,
 		howTo = {
 			{
 				title = "Five prompts",
@@ -77,7 +79,7 @@ local list: { GameDef } = {
 			{
 				title = "Think alike",
 				body = "Once you've both played, your answers show side by side. "
-					.. "Matching answers score points.",
+					.. "Answers that mean the same thing score points.",
 			},
 			{
 				title = "Bonus and veto",

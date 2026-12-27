@@ -252,7 +252,7 @@ function Welcome.new(app: any)
 		heart.Parent = heartsRow
 	end
 	ui.label({
-		text = "Classic mode gives you 3 hearts. A piece that breaks a rule costs one.",
+		text = "Classic mode gives you 3 hearts. A piece in the wrong spot costs one.",
 		size = theme.textSize.small,
 		color = colors.textMuted,
 		wrap = true,

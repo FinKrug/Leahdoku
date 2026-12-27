@@ -115,6 +115,7 @@ export type BoardView = typeof(setmetatable({} :: ViewData, BoardView))
 local HIDE_PIECE = TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 local HOLD_RING = TweenInfo.new(GameConfig.longPressSeconds, Enum.EasingStyle.Linear)
 local AUTO_X_STAGGER = 0.025
+local REJECT_SECONDS = 0.9 -- how long a refused piece's cell blinks red
 local PAINT_SOUND_GAP = 0.05
 
 local function frame(name: string, parent: Instance, z: number): Frame
@@ -604,6 +605,13 @@ function BoardView.react(self: BoardView, result: Result)
 		self:_sync(p[1], p[2], animate, crossed[(p[1] - 1) * self.size + p[2]])
 	end
 	self:_syncConflicts(animate)
+	local rejected = result.rejected
+	if rejected then
+		-- A refused piece: the cell blinks red and its × shakes.
+		local clear = self:highlight({ rejected }, Theme.colors.bad)
+		task.delay(REJECT_SECONDS, clear)
+		Effects.shake(self:_cell(rejected[1], rejected[2]).cross)
+	end
 
 	local app = self.app
 	local kind = result.kind

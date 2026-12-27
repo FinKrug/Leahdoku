@@ -127,6 +127,15 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	profiles[player] = profile
+	for _, id in Games.saveIds do
+		task.spawn(
+			GameServerHooks.share,
+			id,
+			player.UserId,
+			GameConfig.partnerOf(player.UserId),
+			data.games
+		)
+	end
 end
 
 local function onPlayerRemoving(player: Player)
@@ -196,7 +205,8 @@ do
 	local limiter = RateLimit.new(3, 6) -- a few asks per 6 s; each may read the DataStore
 	table.insert(limiters, limiter)
 	Net.func("GetPartner").OnServerInvoke = function(player: Player): any
-		if not limiter:allow(player) or profiles[player] == nil then
+		local viewer = profiles[player]
+		if not limiter:allow(player) or viewer == nil then
 			return nil
 		end
 		local partnerId = GameConfig.partnerOf(player.UserId)
@@ -219,8 +229,13 @@ do
 			reply.savedAt = savedAt
 		end
 		if reply.summary then
-			local ok, err =
-				pcall(GameServerHooks.prepareSummary, reply.summary, partnerId, player.UserId)
+			local ok, err = pcall(
+				GameServerHooks.prepareSummary,
+				reply.summary,
+				partnerId,
+				player.UserId,
+				viewer.data.games
+			)
 			if not ok then
 				warn(`[Main] preparing game summaries failed: {err}`)
 				for _, g in reply.summary.games do
@@ -337,6 +352,11 @@ local function announce(player: Player, profile: Profile, message: any?)
 		end
 		if profiles[player] == profile then -- (after leaving, the final save takes care of it)
 			profile.nextAnnounceSave = os.clock() + ANNOUNCE_SAVE_GAP
+			if message.g ~= nil then
+				-- First, so what the partner may read is ready when they see the new result.
+				local partnerId = GameConfig.partnerOf(player.UserId)
+				GameServerHooks.share(message.g, player.UserId, partnerId, profile.data.games)
+			end
 			saveProfile(profile, false)
 		end
 		local ok, err = pcall(function()

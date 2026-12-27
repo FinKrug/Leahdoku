@@ -9,6 +9,10 @@
 -- Cells are (row, col), 1-based. Every cell list in a Result is { { row, col }, ... }.
 -- marks[row][col] is "." (empty), "x" (crossed) or "p" (piece).
 --
+-- Classic: a piece only goes on a cell that belongs to the answer (puzzle.solution, which is
+-- unique). Anywhere else it costs a heart and isn't placed; the cell is crossed instead (kind =
+-- "wrong"). Relaxed: pieces go anywhere and rule breaks are only reported as conflicts.
+--
 -- Every mutating call returns a Result describing what happened, so the view can animate and
 -- play sounds without diffing the board itself. Once the board is solved or lost every input
 -- is ignored (kind = "none") until restart().
@@ -23,6 +27,7 @@ export type Pos = { number } -- { row, col }
 export type Puzzle = {
 	seed: number,
 	board: { size: number, regions: { { number } } },
+	solution: { number }, -- solution[row] = column
 }
 
 export type Options = {
@@ -42,11 +47,12 @@ export type Current = {
 }
 
 export type Result = {
-	-- "none" | "mark" | "clear" | "place" | "remove" | "paint" | "undo" | "restart"
+	-- "none" | "mark" | "clear" | "place" | "remove" | "wrong" | "paint" | "undo" | "restart"
 	kind: string,
 	changed: { Pos }, -- every cell whose mark changed (includes autoCrossed)
 	placed: Pos?, -- a piece appeared here
 	removed: Pos?, -- a piece disappeared from here
+	rejected: Pos?, -- classic: a piece was refused here (wrong cell, costs a heart)
 	autoCrossed: { Pos }, -- cells crossed by auto-✕
 	heartLost: boolean,
 	hearts: number,
@@ -97,6 +103,7 @@ local function emptyResult(self: Session, kind: string): Result
 		changed = {},
 		placed = nil,
 		removed = nil,
+		rejected = nil,
 		autoCrossed = {},
 		heartLost = false,
 		hearts = self.hearts,
@@ -340,20 +347,23 @@ local function autoCross(self: Session, entry: Entry, result: Result, r: number,
 	end
 end
 
--- Puts a piece at (r, c) and applies hearts and auto-✕. Auto-✕ is skipped for a piece that
--- breaks a rule: it is a mistake, and crossing cells around it would only spread the mistake.
+-- Puts a piece at (r, c) and applies auto-✕. Auto-✕ is skipped for a piece that breaks a rule:
+-- it is a mistake, and crossing cells around it would only spread the mistake.
 local function placeAt(self: Session, entry: Entry, result: Result, r: number, c: number)
 	write(self, entry, result, r, c, "p")
-	if self:pieceConflicts(r, c) then
-		if self.playStyle == "classic" then
-			self.hearts = math.max(0, self.hearts - 1)
-			result.heartLost = true
-			if self.hearts <= 0 then
-				self.lost = true
-			end
-		end
-	elseif self.autoX then
+	if self.autoX and not self:pieceConflicts(r, c) then
 		autoCross(self, entry, result, r, c)
+	end
+end
+
+-- Classic, wrong cell: a heart goes, no piece appears, and the cell is crossed (it can't hold one).
+local function rejectAt(self: Session, entry: Entry, result: Result, r: number, c: number)
+	write(self, entry, result, r, c, "x")
+	result.rejected = { r, c }
+	result.heartLost = true
+	self.hearts = math.max(0, self.hearts - 1)
+	if self.hearts <= 0 then
+		self.lost = true
 	end
 end
 
@@ -412,7 +422,8 @@ end
 ---------------------------------------------------------------------------------------------
 -- Actions
 
--- Sets one cell to a mark. Setting "p" counts as placing a piece (hearts, auto-✕).
+-- Sets one cell to a mark. Setting "p" counts as placing a piece (hearts, auto-✕); in classic a
+-- wrong cell refuses it.
 function Session.setMark(self: Session, r: number, c: number, mark: Mark): Result
 	if locked(self, r, c) or (mark ~= "." and mark ~= "x" and mark ~= "p") then
 		return emptyResult(self, "none")
@@ -422,9 +433,12 @@ function Session.setMark(self: Session, r: number, c: number, mark: Mark): Resul
 		return emptyResult(self, "none")
 	end
 	local before = snapshot(self)
-	local result = emptyResult(self, kindFor(current, mark))
+	local wrong = mark == "p" and self.playStyle == "classic" and self.puzzle.solution[r] ~= c
+	local result = emptyResult(self, if wrong then "wrong" else kindFor(current, mark))
 	local entry: Entry = { changes = {} }
-	if mark == "p" then
+	if wrong then
+		rejectAt(self, entry, result, r, c)
+	elseif mark == "p" then
 		placeAt(self, entry, result, r, c)
 	else
 		write(self, entry, result, r, c, mark)
