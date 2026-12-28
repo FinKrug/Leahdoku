@@ -16,7 +16,7 @@
 --   in the Same Brain DataStore. preparePublic uses those when it can't filter an answer itself.
 -- * Filtered strings are cached per (from, to, day, answer) for the server's lifetime, so the
 --   GetPartner polling doesn't re-filter. In Roblox the strings of one call are filtered in
---   parallel (a first call has up to 40 strings).
+--   parallel (a first call has up to 80 strings).
 -- * Prompts (the day's questions) aren't user text: they're kept only if every one of them is
 --   in this server's prompt list, otherwise dropped.
 
@@ -47,8 +47,10 @@ local promptSet: { [string]: boolean }? = nil
 local function knownPrompt(p: string): boolean
 	if promptSet == nil then
 		local set: { [string]: boolean } = {}
-		for _, text in SameBrainPrompts.all() do
-			set[text] = true
+		for _, list in { SameBrainPrompts.all(), SameBrainPrompts.playful } do
+			for _, text in list do
+				set[text] = true
+			end
 		end
 		for _, list in SameBrainPrompts.special do
 			for _, text in list do
@@ -141,7 +143,7 @@ local function cleanShown(raw: any): Shown
 			and type(entry.shown) == "table"
 		then
 			local answers: { string }, shown: { string } = {}, {}
-			for i = 1, SameBrainLogic.PER_DAY do
+			for i = 1, SameBrainLogic.countFor(day) do
 				answers[i] = SameBrainLogic.cleanAnswer(entry.answers[i])
 				shown[i] = SameBrainLogic.cleanAnswer(entry.shown[i])
 			end

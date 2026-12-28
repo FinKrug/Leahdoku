@@ -21,6 +21,7 @@ local list: { Character } = {
 	{ id = "chiikawa", name = "Chiikawa", group = "Chiikawa", image = img(86315844174391) },
 	{ id = "hachiware", name = "Hachiware", group = "Chiikawa", image = img(124312385247132) },
 	{ id = "usagi", name = "Usagi", group = "Chiikawa", image = img(87167693447031) },
+	{ id = "momonga", name = "Momonga", group = "Chiikawa", image = img(100897475601698) },
 
 	{ id = "hamster_tongue", name = "Blep", group = "Hamsters", image = img(111369799383266) },
 	{ id = "hamster_blush_smile", name = "Blushy", group = "Hamsters", image = img(88771456996738) },

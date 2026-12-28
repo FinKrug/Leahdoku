@@ -5,8 +5,8 @@
 --   press(cell)  finger down. On a sticker: starts that pair's line fresh from it (a tap alone
 --                clears the line). On a cell of a line: cuts that line back to there and keeps
 --                drawing it. Starts a stroke (one undo step).
---   step(cell)   the finger moved onto a neighbor of the line's end: extend. Onto a cell of
---                the same line: retract to it. Onto the matching sticker: the pair is
+--   step(cell)   the finger moved onto a neighbor of the line's end: extend. Back onto the cell
+--                the line just came from: retract. Any other part of the same line blocks. Onto the matching sticker: the pair is
 --                connected. Other lines and other stickers block: drawing one line never
 --                changes another.
 --   release()    finger up: ends the stroke.
@@ -253,8 +253,10 @@ function PairsRules.step(self: State, cell: number): Result
 	if not head or cell == head then
 		return result("none", false)
 	end
+	-- Backing up. Two cells back is a corner cut while backing up (never next to the end, so it
+	-- can't be the end running into its own line).
 	local at = table.find(line, cell)
-	if at then
+	if at and at >= #line - 2 then
 		self.lines[k] = table.move(line, 1, at, 1, {})
 		local r = result("retract", true)
 		r.pair = k
@@ -267,6 +269,12 @@ function PairsRules.step(self: State, cell: number): Result
 	end
 	if self:isComplete(k) then
 		return result("none", false) -- connected: only backing up moves it
+	end
+	if at then
+		local r = result("blocked", false)
+		r.pair = k
+		r.cell = cell
+		return r
 	end
 	local ep = self.puzzle.endpointOf[cell]
 	local other = if ep and ep ~= k then ep else self.owner[cell]

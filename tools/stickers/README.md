@@ -1,6 +1,6 @@
 # Sticker tools
 
-How the 31 pieces in `assets/characters/ready/` were made, so you can add more characters later.
+How the 32 pieces in `assets/characters/ready/` were made, so you can add more characters later.
 
 Needs Python 3 with `pip install opencv-python-headless numpy`.
 

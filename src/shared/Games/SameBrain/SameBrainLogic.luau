@@ -1,7 +1,9 @@
 --!strict
 -- Same Brain rules. Pure Luau (no Roblox APIs), shared by the client screen and the tests.
 --
---   promptsForDay(dayKey, pool, seedFn?) -> { string }   the day's 5 prompts (same for both)
+--   roundPrompts(dayKey, everyday, playful, seedFn?)     the day's prompts (same for both)
+--   promptsForDay(dayKey, pool, seedFn?) -> { string }   the 5 of them that come from one pool
+--   countFor(dayKey) -> number                           how many prompts that day has
 --   cleanAnswer(text) -> string                          trimmed, one line, <= 32 characters
 --   normalize(text) -> string                            the comparison key
 --   isMatch(a, b, prompt?) -> boolean                    "same brain?" for two answers, by rules
@@ -16,7 +18,9 @@
 
 local SameBrainLogic = {}
 
-SameBrainLogic.PER_DAY = 5
+SameBrainLogic.PER_POOL = 5 -- prompts a day takes from one pool
+SameBrainLogic.MAX_PER_DAY = 10
+SameBrainLogic.TEN_FROM = "2026-12-29" -- rounds had 5 prompts before this day
 SameBrainLogic.SECONDS = 25 -- per prompt
 SameBrainLogic.MAX_CHARS = 32
 SameBrainLogic.MATCH_POINTS = 3
@@ -51,6 +55,14 @@ end
 
 function SameBrainLogic.dayKeyFromNumber(days: number): string
 	return os.date("!%Y-%m-%d", days * 86400) :: string
+end
+
+-- How many prompts a day's round has. Older rounds keep their 5, so they still open and score
+-- as they were played.
+function SameBrainLogic.countFor(dayKey: string): number
+	return if dayKey >= SameBrainLogic.TEN_FROM
+		then SameBrainLogic.MAX_PER_DAY
+		else SameBrainLogic.PER_POOL
 end
 
 export type SeedFn = (gameId: string, dayKey: string) -> number
@@ -88,7 +100,7 @@ local function shuffleRange(list: { number }, first: number, last: number, seed:
 	end
 end
 
--- Returns the day's prompts and their indexes in `pool`. `seedFn` should be
+-- Returns the day's 5 prompts from `pool` and their indexes in it. `seedFn` should be
 -- Schema.gameDaySeed (both players must use the same function).
 function SameBrainLogic.promptsForDay(
 	dayKey: string,
@@ -97,7 +109,7 @@ function SameBrainLogic.promptsForDay(
 ): ({ string }, { number })
 	local seedOf: SeedFn = seedFn or SameBrainLogic.defaultSeed
 	local n = #pool
-	local per = SameBrainLogic.PER_DAY
+	local per = SameBrainLogic.PER_POOL
 	if n == 0 then
 		return {}, {}
 	end
@@ -143,6 +155,27 @@ function SameBrainLogic.promptsForDay(
 		out[i] = pool[p]
 	end
 	return out, idx
+end
+
+-- The day's whole round: an everyday prompt, a playful one, an everyday one... (Before TEN_FROM:
+-- just the 5 everyday ones.)
+function SameBrainLogic.roundPrompts(
+	dayKey: string,
+	everyday: { string },
+	playful: { string },
+	seedFn: SeedFn?
+): { string }
+	local first = SameBrainLogic.promptsForDay(dayKey, everyday, seedFn)
+	if SameBrainLogic.countFor(dayKey) == SameBrainLogic.PER_POOL then
+		return first
+	end
+	local second = SameBrainLogic.promptsForDay(dayKey, playful, seedFn)
+	local out: { string } = {}
+	for i = 1, SameBrainLogic.PER_POOL do
+		table.insert(out, first[i])
+		table.insert(out, second[i])
+	end
+	return out
 end
 
 ----------------------------------------------------------------------------------------------
@@ -655,7 +688,7 @@ end
 export type Score = {
 	matches: { boolean }, -- per prompt
 	matchCount: number,
-	sync: number, -- 0..100, matches / 5
+	sync: number, -- 0..100, matches / prompts
 	scoreA: number,
 	scoreB: number,
 	bonusA: { boolean }, -- A's answer earned the 1-point bonus
@@ -668,7 +701,7 @@ local function indexSet(list: any): { [number]: boolean }
 	local set: { [number]: boolean } = {}
 	if type(list) == "table" then
 		for _, v in list do
-			if type(v) == "number" and v % 1 == 0 and v >= 1 and v <= SameBrainLogic.PER_DAY then
+			if type(v) == "number" and v % 1 == 0 and v >= 1 and v <= SameBrainLogic.MAX_PER_DAY then
 				set[v] = true
 			end
 		end
@@ -676,7 +709,7 @@ local function indexSet(list: any): { [number]: boolean }
 	return set
 end
 
--- a / b: each player's 5 answers. aVetoes: indexes of B's answers that A vetoed;
+-- a / b: each player's answers (one per prompt of the round). aVetoes: indexes of B's answers that A vetoed;
 -- bVetoes: indexes of A's answers that B vetoed. A match is 3 points for each player (a veto
 -- can't undo a match); an answered, unmatched answer is 1 point for its owner unless the other
 -- player vetoed it.
@@ -704,7 +737,8 @@ function SameBrainLogic.score(
 		vetoedA = {},
 		vetoedB = {},
 	}
-	for i = 1, SameBrainLogic.PER_DAY do
+	local count = math.max(#a, #b)
+	for i = 1, count do
 		local ai, bi = a[i] or "", b[i] or ""
 		local match = judged[i] == true or SameBrainLogic.isMatch(ai, bi, prompts and prompts[i])
 		result.matches[i] = match
@@ -735,7 +769,7 @@ function SameBrainLogic.score(
 			end
 		end
 	end
-	result.sync = math.floor(result.matchCount / SameBrainLogic.PER_DAY * 100 + 0.5)
+	result.sync = math.floor(result.matchCount / math.max(count, 1) * 100 + 0.5)
 	return result
 end
 

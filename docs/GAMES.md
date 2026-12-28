@@ -34,7 +34,9 @@ the model can't be reached, the rules decide and it's asked again later.
 Filtering: Roblox only filters text whose author is in the same server, so each player's answers are
 filtered for the other one while they're online (`SameBrainServer.shareAnswers`, on finishing a round
 and on joining) and the filtered copies are kept in the same DataStore for later.
-`SameBrainPrompts.special[dayKey]` swaps in 5 themed prompts for one exact day (Dec 25, 2026 is Christmas-themed).
+`SameBrainPrompts.special[dayKey]` swaps in themed prompts for one exact day (Dec 25, 2026 is Christmas-themed).
+A round has 10 prompts: 5 from `general` + `personal`, 5 from `playful`, alternating. Rounds before
+`SameBrainLogic.TEN_FROM` (2026-12-29) had 5 and keep them (`countFor(day)`).
 
 Every game has: a daily shared puzzle (same for both players, turns over at midnight US Central via
 `Schema.dayKey`), an unlimited mode (Same Brain: daily only), its own stats, its own streaks, a

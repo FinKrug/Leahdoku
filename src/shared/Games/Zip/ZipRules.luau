@@ -5,8 +5,9 @@
 --   press(cell)   finger down. On 1 (or anywhere when the path is empty and it's 1) starts the
 --                 path; on a cell of the path cuts it back to there; on a free neighbor of the
 --                 end, extends. Starts a stroke (one undo step) either way.
---   step(cell)    the finger moved onto a neighbor of the end: extend. Onto a cell already on
---                 the path: retract back to it. Diagonals, walls and out-of-order numbers never
+--   step(cell)    the finger moved onto a neighbor of the end: extend. Back onto the cell the
+--                 path just came from: retract. Running into any other part of the path blocks
+--                 (it never cuts the line). Diagonals, walls and out-of-order numbers never
 --                 count.
 --   release()     finger up: ends the stroke.
 --   undo / clear / hint, serialize / fromSave.
@@ -21,7 +22,7 @@ type Puzzle = ZipGenerator.Puzzle
 
 export type Result = {
 	kind: string, -- "none" | "start" | "extend" | "retract" | "cut" | "grab" | "needStart"
-	--               | "order" | "wall" | "ended" | "undo" | "clear"
+	--               | "order" | "wall" | "self" | "ended" | "undo" | "clear"
 	changed: boolean,
 	active: boolean, -- press only: the finger now drags the end of the path
 	reached: number?, -- checkpoint number just reached
@@ -160,8 +161,10 @@ function ZipRules.step(self: State, cell: number): Result
 	if not head or cell == head then
 		return result("none", false)
 	end
+	-- Backing up. Two cells back is a corner cut while backing up (it's never next to the end,
+	-- so it can't be the end running into the line).
 	local at = self.pos[cell]
-	if at then
+	if at and at >= #self.path - 2 then
 		self:_truncate(at)
 		local r = result("retract", true)
 		r.cell = cell
@@ -169,6 +172,11 @@ function ZipRules.step(self: State, cell: number): Result
 	end
 	if not ZipGrid.adjacent(self.n, head, cell) then
 		return result("none", false)
+	end
+	if at then
+		local r = result("self", false)
+		r.cell = cell
+		return r
 	end
 	if self.puzzle.wallSet[ZipGrid.edgeKey(head, cell)] then
 		local r = result("wall", false)

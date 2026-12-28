@@ -10,7 +10,7 @@ A little hub of seven daily puzzle games on Roblox, made for Leah, like LinkedIn
 | Zip | Draw one line through the numbers in order, filling every cell |
 | Connect the pairs | Link each sticker to its twin without crossing lines |
 | Memory match | Flip cards to find the sticker pairs |
-| Same Brain | Five prompts, one answer each: do you two think alike? |
+| Same Brain | Ten prompts, one answer each: do you two think alike? |
 
 Every game has a daily puzzle that's the same for both of you (it turns over at midnight Central time), its own stats and streaks, and a together streak for days you both played. All but Same Brain have an unlimited mode too.
 

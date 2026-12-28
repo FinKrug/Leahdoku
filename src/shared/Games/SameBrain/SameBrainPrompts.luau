@@ -1,8 +1,8 @@
 --!strict
 -- Same Brain prompts. Pure data (no Roblox APIs).
 --
--- Each day both players get the same 5 prompts, picked from `general` + `personal` (see
--- SameBrainLogic.promptsForDay). A good prompt is open, wholesome and has lots of possible
+-- Each day both players get the same 10 prompts: 5 from `general` + `personal` and 5 from
+-- `playful`, taking turns (see SameBrainLogic.roundPrompts). A good prompt is open, wholesome and has lots of possible
 -- answers, so matching each other feels like a little win.
 --
 -- Finley: add your own prompts about the two of you in `personal` below (uncomment the examples
@@ -250,6 +250,234 @@ SameBrainPrompts.general = {
 	"A song everyone knows the words to",
 }
 
+-- The other half of every round: odder, funnier and sweeter questions. Same rules as above.
+SameBrainPrompts.playful = {
+	-- Cozy and sweet
+	"Something that makes a bad day better",
+	"A small thing that feels like a hug",
+	"The best part of a sleepover",
+	"Something you'd write on a sticky note for someone",
+	"A good reason to call someone at midnight",
+	"Something to do on a video call date",
+	"The coziest spot in a house",
+	"Something that's better when you share it",
+	"A song you'd slow dance to",
+	"Something you'd put in a care package",
+	"A compliment everyone loves to hear",
+	"Something people do when they have a crush",
+	"Something you'd pack for a surprise trip",
+	"A smell that feels like home",
+	"Something worth waking up early for",
+	"Something worth staying up late for",
+	"A tiny thing that feels like winning the lottery",
+	"A text that would make anyone smile",
+	"The best way to say sorry",
+	"The best thing to hear after a long day",
+	"Something to do together on a rainy day",
+	"Something you'd do in a blanket fort",
+	"A place you'd want to watch the sunset",
+	"Something you'd save from every trip",
+	"The best emoji for love",
+
+	-- Silly what-ifs
+	"What a dog would say if it could talk",
+	"What a cat is thinking right now",
+	"What a snowman is afraid of",
+	"What a hamster dreams about",
+	"What an alien would take home from Earth",
+	"What's hiding under the bed",
+	"What's inside a mystery box",
+	"What's at the end of a rainbow",
+	"What the moon is made of",
+	"What clouds feel like",
+	"What you'd buy first if you won the lottery",
+	"What you'd do first if you turned into a cat",
+	"Where a lost sock goes",
+	"Where you'd go if you were invisible",
+	"Where you'd go in a time machine",
+	"Where to hide in hide-and-seek",
+	"A job a dog would be great at",
+	"A job a cat would be terrible at",
+	"The perfect job for a hamster",
+	"An animal that would be a bad roommate",
+	"An animal that would make a great chef",
+	"An animal you'd want as a bodyguard",
+	"An animal that would win a staring contest",
+	"An animal that looks like it loves gossip",
+	"An animal that would be rude if it could talk",
+	"An animal that should never be giant",
+	"An animal you'd want to be pocket-sized",
+	"Something a ghost would do for fun",
+	"Something a robot would be bad at",
+	"Something a dragon would hoard besides gold",
+	"Something in a witch's fridge",
+	"Something in a mermaid's purse",
+	"Something in a villain's lair",
+	"Something in a giant's pocket",
+	"Something you'd ask a genie for",
+	"Something you'd ask a fortune teller",
+	"Something you'd bring to a deserted island",
+	"Something you'd grab in a zombie apocalypse",
+	"Something you'd knit for a hamster",
+	"A famous person you'd invite to dinner",
+
+	-- The best and the worst
+	"The worst thing to step on barefoot",
+	"The worst thing to drop",
+	"The worst topping for a pizza",
+	"The worst superpower to have",
+	"The worst thing to forget on a trip",
+	"The worst time to sneeze",
+	"The worst flavor for ice cream",
+	"The worst place to fall asleep",
+	"The worst name for a baby",
+	"The worst thing to hear from a dentist",
+	"The best thing to dip in chocolate",
+	"The best thing to put cheese on",
+	"The best thing to eat with a spoon",
+	"The best thing to find in an old coat pocket",
+	"The best thing to yell while jumping in a pool",
+	"The best thing about winter",
+	"The best thing about being a little kid",
+	"The best thing about having a dog",
+	"The best thing at recess",
+	"The best excuse for being late",
+	"The best excuse for no homework",
+	"The best costume for a dog",
+	"The best way to eat an Oreo",
+	"The best way to wake up",
+	"The best hour of the day",
+	"The best color for a car",
+
+	-- Good names
+	"A good name for a boat",
+	"A good name for a goldfish",
+	"A good name for a band",
+	"A good name for a robot",
+	"A good name for a stuffed animal",
+	"A good name for a bakery",
+	"A good name for a dragon",
+	"A good name for a donkey",
+	"A good name for a hamster",
+	"A good name for a pirate",
+
+	-- Oddly specific everyday life
+	"Something everyone pretends to like",
+	"Something everyone owns but never uses",
+	"Something everyone loses",
+	"Something you always run out of",
+	"Something you never have when you need it",
+	"Something that always breaks",
+	"Something that takes forever",
+	"Something that goes by too fast",
+	"Something you do when no one is watching",
+	"Something you do when you're bored in class",
+	"Something you say when you stub your toe",
+	"Something moms always say",
+	"Something teachers always say",
+	"Something grandparents always have",
+	"Something little kids believe",
+	"Something kids always ask for",
+	"Something that was cool in middle school",
+	"Something in every hotel room",
+	"Something people always take pictures of",
+	"Something people say to babies",
+	"Something people say to dogs",
+	"Something people argue about for no reason",
+	"Something people are weirdly proud of",
+	"Something people do on New Year's Eve",
+	"Something you only do on vacation",
+	"Something you only do in the car",
+	"Something you'd do at 3 in the morning",
+	"Something you'd do in the pouring rain",
+	"Something you shouldn't do in an elevator",
+	"Something you shouldn't put in a microwave",
+	"Something you'd hide from a toddler",
+	"Something you'd find between couch cushions",
+	"Something you'd buy from a vending machine",
+	"Something you'd put in a time capsule",
+	"Something you'd put glitter on",
+	"Something you'd see out a plane window",
+	"Something you'd hear in a diner",
+	"Something you'd yell at a sports game",
+	"Something you'd whisper in a library",
+	"Something you'd draw on a foggy window",
+	"Something you'd draw if you had ten seconds",
+	"Something you'd build out of LEGO",
+	"Something you'd build out of snow",
+	"Something you'd carve into a pumpkin",
+	"Something you'd wear in a silly photo",
+
+	-- Things that are a certain way
+	"Something that makes people scream",
+	"Something that makes people happy cry",
+	"Something that makes you feel like a grown-up",
+	"Something that takes you back to childhood",
+	"Something that makes you sleepy",
+	"Something that's impossible to do quietly",
+	"Something that's impossible to fold",
+	"Something that's hard to explain to a kid",
+	"Something that's fun to pop",
+	"Something that's fun to stack",
+	"Something that's satisfying to peel",
+	"Something that's cute because it's tiny",
+	"Something that would be scary if it was huge",
+	"Something that should be free",
+	"Something that should be its own holiday",
+	"Something that should be an Olympic sport",
+	"Something that should never be crunchy",
+	"Something that should never be wet",
+	"Something that sounds fake but is real",
+	"Something you could balance on your head",
+	"Something you could use as a pillow",
+	"Something you could use as a pretend sword",
+	"Something you could use as a drum",
+	"Something that fits in a shoebox",
+
+	-- Food, but weirder
+	"A food that would make a funny hat",
+	"A food that's impossible to eat neatly",
+	"A food that sounds gross but tastes good",
+	"A food that's better the next day",
+	"A food you could eat every single day",
+	"A food that's fun to say out loud",
+	"A food that's always gone first at a party",
+	"A food that reminds you of being a kid",
+	"A snack to eat at midnight",
+	"Something you'd order if someone else paid",
+	"A drink that feels fancy",
+	"A food that should come in a bigger size",
+
+	-- Senses, words and texts
+	"A relaxing sound",
+	"An annoying sound",
+	"A smell that reminds you of school",
+	"The color of a Monday",
+	"The color of a hug",
+	"A word that's fun to say",
+	"A word that's always hard to spell",
+	"A word that describes a hug",
+	"An emoji you use too much",
+	"An emoji that means trouble",
+	"A text you don't want to get from your mom",
+
+	-- Characters and songs
+	"A movie you could watch a hundred times",
+	"A movie that makes everybody cry",
+	"A cartoon character you'd want as a friend",
+	"A cartoon character who needs a nap",
+	"A character who gives the best hugs",
+	"A Disney character who'd be a bad roommate",
+	"A Pokémon that would be a terrible pet",
+	"A Pokémon you'd want to cuddle",
+	"A Chiikawa character you'd share a snack with",
+	"The loudest Chiikawa character",
+	"A Nintendo character you'd trust to drive",
+	"A theme song everyone can hum",
+	"A song to sing in the shower",
+	"A song for a road trip",
+}
+
 -- Prompts about the two of you. Leave it empty or add your own; they join the daily mix.
 -- Uncomment (remove the "--") any example you like, or write new ones the same way.
 local personal: { string } = {
@@ -261,9 +489,9 @@ local personal: { string } = {
 }
 SameBrainPrompts.personal = personal
 
--- Special days: these 5 prompts replace the usual pick on that exact day. They aren't part of
--- the daily mix, so adding a day here doesn't reshuffle any other day. Give each day exactly 5
--- prompts that aren't used anywhere else (a test checks this).
+-- Special days: these 10 prompts replace the usual pick on that exact day. They aren't part of
+-- the daily mix, so adding a day here doesn't reshuffle any other day. Give each day exactly 10
+-- prompts that aren't used anywhere else (a test checks this; days before Dec 29, 2026 had 5).
 local special: { [string]: { string } } = {
 	["2026-12-25"] = {
 		"One of Santa's reindeer",
@@ -299,7 +527,7 @@ SameBrainPrompts.practice = {
 	},
 }
 
--- The daily mix, in a stable order: general first, then personal (no special-day prompts).
+-- The everyday half of the mix, in a stable order: general first, then personal (no special-day prompts).
 function SameBrainPrompts.all(): { string }
 	local out = table.clone(SameBrainPrompts.general)
 	for _, p in SameBrainPrompts.personal do

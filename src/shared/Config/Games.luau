@@ -72,8 +72,8 @@ local list: { GameDef } = {
 		reviewDaily = true,
 		howTo = {
 			{
-				title = "Five prompts",
-				body = "You both get the same five prompts, like \"Name a fruit\". "
+				title = "Ten prompts",
+				body = "You both get the same ten prompts, like \"Name a fruit\". "
 					.. "Type one answer for each, with 25 seconds per prompt.",
 			},
 			{

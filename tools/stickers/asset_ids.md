@@ -8,6 +8,7 @@ Use them as `rbxassetid://<ID>` in an ImageLabel.
 | chiikawa | 86315844174391 |
 | hachiware | 124312385247132 |
 | usagi | 87167693447031 |
+| momonga (Dec 28) | 100897475601698 |
 | hamster_batman | 106070379752135 |
 | hamster_blush_smile | 88771456996738 |
 | hamster_glasses | 87985560776747 |

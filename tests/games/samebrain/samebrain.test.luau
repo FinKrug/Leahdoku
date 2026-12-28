@@ -30,6 +30,10 @@ local seedFn = Schema.gameDaySeed
 do
 	local all = Prompts.all()
 	check(#Prompts.general >= 195, `pool has ~200 general prompts (has {#Prompts.general})`)
+	check(#Prompts.playful >= 200, `~200 playful prompts too (has {#Prompts.playful})`)
+	for _, p in Prompts.playful do
+		table.insert(all, p)
+	end
 	local seen: { [string]: boolean } = {}
 	local seenKey: { [string]: string } = {}
 	for _, p in all do
@@ -45,10 +49,10 @@ do
 		check(seenKey[key] == nil, `near-duplicate prompts: "{p}" / "{seenKey[key]}"`)
 		seenKey[key] = p
 	end
-	-- Special days: 5 prompts each, none of them used anywhere else.
+	-- Special days: a full round each, none of them used anywhere else.
 	for day, list in Prompts.special do
 		check(Logic.isDayKey(day), "special day key: " .. day)
-		eq(#list, Logic.PER_DAY, "special day has 5 prompts: " .. day)
+		eq(#list, Logic.countFor(day), "special day has a full round: " .. day)
 		for _, p in list do
 			local n = utf8.len(p) or 999
 			check(n <= Save.MAX_PROMPT_CHARS, "special prompt too long: " .. p)
@@ -93,6 +97,29 @@ do
 	eq(table.concat(d1, "|"), table.concat(d2, "|"), "default seed deterministic")
 end
 
+-- Whole rounds: 5 prompts up to Dec 28, 2026, then 10 (every other one playful).
+do
+	local function roundFor(day: string): { string }
+		return Logic.roundPrompts(day, Prompts.all(), Prompts.playful, seedFn)
+	end
+	eq(Logic.countFor("2026-12-28"), 5, "old rounds have 5")
+	eq(Logic.countFor("2026-12-29"), 10, "new rounds have 10")
+	eq(Logic.countFor("2027-01-01"), 10, "and stay at 10")
+	local old = roundFor("2026-12-28")
+	eq(table.concat(old, "|"), table.concat((promptsFor("2026-12-28")), "|"), "Dec 28 unchanged")
+	for d = Logic.dayNumber("2026-12-29"), Logic.dayNumber("2027-06-30") do
+		local key = Logic.dayKeyFromNumber(d)
+		local list = roundFor(key)
+		eq(#list, 10, "ten prompts on " .. key)
+		local seen: { [string]: boolean } = {}
+		for i, p in list do
+			check(not seen[p], `"{p}" twice on {key}`)
+			seen[p] = true
+			check((table.find(Prompts.playful, p) ~= nil) == (i % 2 == 0), "pools take turns")
+		end
+	end
+end
+
 -- No repeats within the window, across many days (several cycle boundaries), for a few pool
 -- sizes (personal prompts change the size).
 local function checkWindow(pool: { string }, label: string, window: number)
@@ -128,6 +155,7 @@ end
 do
 	local all = Prompts.all()
 	checkWindow(all, "shipped pool", 30)
+	checkWindow(Prompts.playful, "playful pool", 30)
 	local bigger = table.clone(all)
 	for i = 1, 4 do
 		table.insert(bigger, "Personal prompt " .. i)
@@ -352,6 +380,17 @@ do
 	local j = Logic.score(a, b, { 0, 9, "x", 2.5, -1 } :: any, "nope" :: any)
 	eq(j.scoreA, 6, "junk vetoes ignored (A)")
 	eq(j.scoreB, 6, "junk vetoes ignored (B)")
+	-- Ten prompts: the sync counts all of them, and indexes past 5 work.
+	local ta, tb = {}, {}
+	for i = 1, 10 do
+		ta[i] = "word" .. string.rep("q", i)
+		tb[i] = if i <= 3 then ta[i] else "other" .. string.rep("z", i)
+	end
+	local ten = Logic.score(ta, tb, { 9 }, {}, { matched = { 10 } })
+	eq(ten.matchCount, 4, "ten: 3 rules + 1 judged")
+	eq(ten.sync, 40, "ten: 40%")
+	check(ten.vetoedB[9] and not ten.vetoedB[8], "ten: veto on #9")
+	eq(ten.scoreA, 18, "ten: 4 x 3 + 6 x 1")
 	-- Perfect sync and a full skip.
 	local same1 = { "a1", "b2", "c3", "d4", "e5" }
 	local same2 = { "A1", "B2", "C3", "D4", "E5" }
@@ -492,6 +531,48 @@ do
 end
 
 do
+	-- A ten-prompt day keeps ten answers; a five-prompt day keeps five.
+	local both = { rounds = {} :: any }
+	for _, day in { "2026-12-28", "2026-12-29" } do
+		local answers, prompts = {}, {}
+		for i = 1, 10 do
+			answers[i], prompts[i] = "a" .. i, "P" .. i
+		end
+		both.rounds[day] = {
+			answers = answers,
+			prompts = prompts,
+			vetoes = { 10, 2 },
+			submittedAt = 5,
+		}
+	end
+	local clean = Save.sanitizeExtra(both) :: any
+	eq(#clean.rounds["2026-12-28"].answers, 5, "five on Dec 28")
+	eq(#clean.rounds["2026-12-29"].answers, 10, "ten on Dec 29")
+	eq(#clean.rounds["2026-12-29"].prompts, 10, "ten prompts kept")
+	eq(table.concat(clean.rounds["2026-12-29"].vetoes, ","), "2,10", "veto on #10 kept")
+	check(Save.sanitizeCurrent({ day = "2026-12-29", index = 11 }) ~= nil, "index 11 of ten")
+	check(Save.sanitizeCurrent({ day = "2026-12-29", index = 12 }) == nil, "index 12 is junk")
+	-- A round played on an old version of the game (5 answers) still opens.
+	local short = Save.withRound(nil, "2026-12-29", { answers = { "a", "b" }, submittedAt = 5 })
+	eq(#short.rounds["2026-12-29"].answers, 10, "missing answers count as skipped")
+
+	-- A month of full rounds fits in the save.
+	local month = { rounds = {} :: any }
+	for d = 1, 30 do
+		local answers = {}
+		for i = 1, 10 do
+			answers[i] = "strawberry cake"
+		end
+		local key = Logic.dayKeyFromNumber(Logic.dayNumber("2026-12-29") + d)
+		month.rounds[key] = {
+			answers = answers,
+			prompts = Logic.roundPrompts(key, Prompts.all(), Prompts.playful, seedFn),
+			submittedAt = 5,
+		}
+	end
+	local kept = countKeys((Save.sanitizeExtra(month) :: any).rounds)
+	check(kept >= 14, `at least two weeks of rounds kept (got {kept})`)
+
 	-- publicExtra: only submitted rounds, newest 8.
 	local extra = {
 		rounds = {

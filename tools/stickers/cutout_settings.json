@@ -123,5 +123,10 @@
   "sides": 1.0,
   "dilate": 6,
   "tighten": 4
+ },
+ "momonga": {
+  "file": "momonga.png",
+  "method": "darkbg",
+  "thresh": 24
  }
 }

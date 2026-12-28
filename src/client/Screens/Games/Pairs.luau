@@ -655,7 +655,7 @@ function PairsScreen.new(app: any)
 					if puzzle.endpointOf[r.cell] then
 						board:shake(r.cell)
 					else
-						board:flash(r.cell, colors.bad) -- another pair's line is in the way
+						board:flash(r.cell, colors.bad) -- a line is in the way
 					end
 				end
 			end

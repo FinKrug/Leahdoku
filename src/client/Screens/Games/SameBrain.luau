@@ -1,10 +1,10 @@
 --!strict
--- Same Brain: a two-player twist on Krillion. Both players get the same 5 prompts each day
+-- Same Brain: a two-player twist on Krillion. Both players get the same 10 prompts each day
 -- ("Name a fruit"), 25 seconds each, one answer per prompt. Once both have played, the answers
 -- are revealed side by side, one prompt at a time: matching answers are "Same brain!" (3 points
 -- each), an answer the other didn't match is 1 point for its owner unless the other vetoed it.
 --
--- Views: intro -> countdown -> play (x5) -> waiting (partner hasn't played) or reveal -> summary.
+-- Views: intro -> countdown -> play (x10) -> waiting (partner hasn't played) or reveal -> summary.
 -- Params: { daily = true }, { resume = true }, { practice = true } (2 prompts vs a sample
 -- brain, coach bubbles, nothing saved). Daily only, no unlimited mode.
 --
@@ -33,7 +33,6 @@ local Shapes = require(Client.UI.Shapes)
 
 local GAME_ID = "samebrain"
 local SECONDS = Logic.SECONDS
-local PER_DAY = Logic.PER_DAY
 local WAIT_POLL_SECONDS = 10
 local SUMMARY_POLL_SECONDS = 15
 local HISTORY_DAYS = 7
@@ -62,8 +61,7 @@ local function dailyPrompts(day: string): { string }
 	if special then
 		return table.clone(special)
 	end
-	local list = Logic.promptsForDay(day, Prompts.all(), Schema.gameDaySeed)
-	return list
+	return Logic.roundPrompts(day, Prompts.all(), Prompts.playful, Schema.gameDaySeed)
 end
 
 local function shortDate(day: string, todayKey: string): string
@@ -78,22 +76,25 @@ local function shortDate(day: string, todayKey: string): string
 	return month .. tostring(tonumber(os.date("!%d", n * 86400) :: string))
 end
 
-local function syncLine(matches: number, count: number): string
-	if count < PER_DAY then
+local function syncLine(matches: number, count: number, practice: boolean): string
+	if practice then
 		return `{matches} of {count} the same`
 	end
+	local share = matches / count
 	if matches == 0 then
 		return "Opposites attract!"
-	elseif matches == 1 then
+	elseif matches == count then
+		return "ONE SHARED BRAIN!"
+	elseif share <= 0.2 then
 		return "A tiny spark of sync"
-	elseif matches == 2 then
+	elseif share <= 0.4 then
 		return "Getting in sync!"
-	elseif matches == 3 then
+	elseif share <= 0.6 then
 		return "Pretty in sync!"
-	elseif matches == 4 then
+	elseif share < 0.9 then
 		return "Almost the same brain!"
 	end
-	return "ONE SHARED BRAIN!"
+	return "One thought away!"
 end
 
 -- Caps a TextBox at Logic.MAX_CHARS characters as she types.
@@ -240,7 +241,7 @@ function SameBrain.howToCards(app: any): { any }
 	return {
 		{
 			title = "Same prompts, 25 seconds",
-			body = `You and {partner} get the same 5 prompts every day, like "Name a fruit". `
+			body = `You and {partner} get the same {Logic.countFor(today())} prompts every day, like "Name a fruit". `
 				.. "Type the first answer that pops into your head before the ring runs out.",
 			demo = function(frame: Frame)
 				local ring = makeRing(app, 64, 9)
@@ -644,7 +645,7 @@ function SameBrain.new(app: any)
 		return {
 			day = day,
 			practice = false,
-			count = PER_DAY,
+			count = Logic.countFor(day),
 			prompts = mine.prompts or dailyPrompts(day),
 			theirPrompts = theirs.prompts,
 			mine = mine.answers,
@@ -807,7 +808,7 @@ function SameBrain.new(app: any)
 		Effects.idleBob(mid, 8)
 		text(
 			hero,
-			`5 prompts, 25 seconds each, one answer per prompt. Type the first thing that pops `
+			`{Logic.countFor(today())} prompts, 25 seconds each, one answer per prompt. Type the first thing that pops `
 				.. `into your head. The more you think like {partnerName}, the more points `
 				.. "you both get!",
 			3,
@@ -829,7 +830,7 @@ function SameBrain.new(app: any)
 					day = day,
 					practice = false,
 					prompts = dailyPrompts(day),
-					count = PER_DAY,
+					count = Logic.countFor(day),
 					index = 1,
 					answers = {},
 					startedAt = 0,
@@ -917,7 +918,7 @@ function SameBrain.new(app: any)
 			return
 		end
 		local answers: { string } = {}
-		for i = 1, PER_DAY do
+		for i = 1, r.count do
 			answers[i] = r.answers[i] or ""
 		end
 		local extra = Save.withRound(myExtra(), r.day, {
@@ -1233,7 +1234,7 @@ function SameBrain.new(app: any)
 			day = saved.day,
 			practice = false,
 			prompts = dailyPrompts(saved.day),
-			count = PER_DAY,
+			count = Logic.countFor(saved.day),
 			index = saved.index,
 			answers = table.clone(saved.answers),
 			startedAt = saved.startedAt,
@@ -1435,8 +1436,7 @@ function SameBrain.new(app: any)
 				align = Enum.TextXAlignment.Left,
 			})
 			local prompts = mine.prompts or dailyPrompts(day)
-			for i = 1, PER_DAY do
-				local answer = mine.answers[i]
+			for i, answer in mine.answers do
 				local shown = if answer ~= "" then answer else "(skipped)"
 				text(list, `{prompts[i] or ""}:  {shown}`, 1 + i, {
 					size = theme.textSize.small + 1,
@@ -1929,8 +1929,8 @@ function SameBrain.new(app: any)
 			local before = current
 			current = s
 			scoreText.Text = `You {s.scoreA}  ·  {theirName} {s.scoreB}`
-			tier.Text = syncLine(s.matchCount, data.count)
-			if data.count == PER_DAY then
+			tier.Text = syncLine(s.matchCount, data.count, data.practice)
+			if not data.practice then
 				big.Text = `{s.sync}%`
 			else
 				big.Text = `{s.matchCount}/{data.count}`
@@ -1978,7 +1978,7 @@ function SameBrain.new(app: any)
 		render(false)
 
 		-- Count the big number up for a little drama.
-		if data.count == PER_DAY then
+		if not data.practice then
 			task.spawn(function()
 				local target = current.sync
 				for t = 0, 20 do

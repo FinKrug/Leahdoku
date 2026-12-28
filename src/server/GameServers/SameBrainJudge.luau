@@ -17,7 +17,8 @@ local SameBrainJudge = {}
 SameBrainJudge.STORE_NAME = "LeahdokuSameBrain_v1"
 local RETRY_SECONDS = 30 -- pause after the model fails, so a broken one isn't asked constantly
 local INFLIGHT_TIMEOUT = 20 -- seconds a second ask waits for the first one's verdict
-local MAX_TOKENS = 100
+local MAX_TOKENS = 200
+local ONE_BY_ONE_TIMEOUT = 15 -- seconds for the separate asks after a refusal
 
 local SYSTEM_PROMPT = [[
 You are the judge of a friendly two-player word game. Both players answered the same prompt.
@@ -41,6 +42,7 @@ type Verdict = { key: string, yes: { number } }
 SameBrainJudge._generator = nil :: any
 SameBrainJudge._store = nil :: any
 SameBrainJudge._warn = warn :: any
+SameBrainJudge._sequential = false
 
 local verdicts: { [string]: Verdict } = {} -- store key -> verdict, for this server's lifetime
 local inflight: { [string]: boolean } = {}
@@ -77,7 +79,7 @@ function SameBrainJudge.split(
 	b: { string }
 ): ({ number }, { number })
 	local matched: { number }, open: { number } = {}, {}
-	for i = 1, SameBrainLogic.PER_DAY do
+	for i = 1, math.max(#a, #b) do
 		if SameBrainLogic.isMatch(a[i], b[i], prompts and prompts[i]) then
 			table.insert(matched, i)
 		elseif
@@ -138,7 +140,7 @@ local function cleanVerdict(raw: any, key: string): Verdict?
 	end
 	local yes: { number } = {}
 	for _, i in raw.yes do
-		if type(i) == "number" and i % 1 == 0 and i >= 1 and i <= SameBrainLogic.PER_DAY then
+		if type(i) == "number" and i % 1 == 0 and i >= 1 and i <= SameBrainLogic.MAX_PER_DAY then
 			table.insert(yes, i)
 		end
 	end
@@ -196,6 +198,41 @@ end
 
 type Ask = (open: { number }) -> string
 
+-- Asks about each item separately, all at the same time (a round of 10 would take too long one
+-- after another). Returns the YES indexes and how many were refused, or nil and why.
+local function askEach(ask: Ask, open: { number }): ({ number }?, number, string)
+	local yes: { number } = {}
+	local pending, refusals = #open, 0
+	local problem: string? = nil
+	local function job(i: number)
+		local one, refused, detail = askOnce(ask({ i }), { i })
+		if one then
+			table.move(one, 1, #one, #yes + 1, yes)
+		elseif refused then
+			refusals += 1
+		else
+			problem = detail
+		end
+		pending -= 1
+	end
+	for _, i in open do
+		if SameBrainJudge._sequential then
+			job(i)
+		else
+			task.spawn(job, i)
+		end
+	end
+	local start = os.clock()
+	while pending > 0 and os.clock() - start < ONE_BY_ONE_TIMEOUT do
+		task.wait(0.05)
+	end
+	if pending > 0 or problem then
+		return nil, refusals, problem or "took too long"
+	end
+	table.sort(yes)
+	return yes, refusals, ""
+end
+
 -- Asks about everything at once. If the model refuses, one answer is usually to blame, so it's
 -- asked again item by item and only the refused ones are left to the rules.
 local function askModel(storeKey: string, ask: Ask, open: { number }): { number }?
@@ -205,18 +242,7 @@ local function askModel(storeKey: string, ask: Ask, open: { number }): { number 
 	local yes, refused, detail = askOnce(ask(open), open)
 	local skipped = 0
 	if refused then
-		yes = {}
-		for _, i in open do
-			local one, oneRefused, oneDetail = askOnce(ask({ i }), { i })
-			if one then
-				table.move(one, 1, #one, #(yes :: { number }) + 1, yes :: { number })
-			elseif oneRefused then
-				skipped += 1
-			else
-				yes, detail = nil, oneDetail
-				break
-			end
-		end
+		yes, skipped, detail = askEach(ask, open)
 	end
 	if yes == nil then
 		retryAt = os.clock() + RETRY_SECONDS
@@ -239,7 +265,7 @@ local function decide(storeKey: string, question: string, ask: Ask, open: { numb
 	return if yes then writeStored(storeKey, { key = question, yes = yes }) else nil
 end
 
--- Which prompts (1..5) the two players matched on, for one finished day. Yields (in Roblox).
+-- Which prompts (1..10) the two players matched on, for one finished day. Yields (in Roblox).
 -- `low` / `high` are the two user ids in order and `a` / `b` their unfiltered answers, so both
 -- players' requests ask exactly the same question.
 function SameBrainJudge.matches(

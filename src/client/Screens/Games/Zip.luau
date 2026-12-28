@@ -574,7 +574,7 @@ function ZipScreen.new(app: any)
 			end
 		elseif kind == "retract" or kind == "cut" then
 			sound("clear")
-		elseif kind == "order" or kind == "wall" then
+		elseif kind == "order" or kind == "wall" or kind == "self" then
 			local now = os.clock()
 			local cell = r.cell or 0
 			if now - state.lastBlock >= BLOCK_GAP or cell ~= state.lastBlockCell then
@@ -582,7 +582,9 @@ function ZipScreen.new(app: any)
 				state.lastBlockCell = cell
 				app.audio:play("ruleBreak")
 				app.haptics:thud()
-				if r.cell then
+				if r.cell and kind == "self" then
+					board:flash(r.cell, colors.bad) -- the line is in its own way
+				elseif r.cell then
 					board:shake(r.cell)
 				end
 				if kind == "order" then

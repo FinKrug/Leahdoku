@@ -290,6 +290,25 @@ do
 	eq(s:undo().kind, "undo", "undo")
 	eq(s:covered(), 0, "undo restores the empty path")
 
+	-- Running into its own line blocks; it never cuts the line.
+	s = ZipRules.new(p)
+	s:press(1)
+	for _, cell in { 2, 3, 7, 6 } do
+		eq(s:step(cell).kind, "extend", `loop to {cell}`)
+	end
+	r = s:step(2)
+	eq(r.kind, "self", "the line can't cross itself")
+	eq(r.cell, 2, "blocked at its own cell")
+	check(not r.changed and s:covered() == 5, "nothing was cut")
+	eq(s:head(), 6, "the end stays put")
+	eq(s:step(1).kind, "none", "wandering over far parts of the line does nothing")
+	eq(s:covered(), 5, "still whole")
+	eq(s:step(10).kind, "extend", "it can go another way in the same stroke")
+	eq(s:step(6).kind, "retract", "backing up still works")
+	eq(s:step(3).kind, "retract", "also when the finger cuts a corner")
+	eq(s:covered(), 3, "back to the cell before the corner")
+	s = ZipRules.new(p)
+
 	-- Junk input.
 	for _, junk in { 0, -1, 17, 1.5, 0 / 0, math.huge } do
 		eq(s:press(junk).kind, "none", `press junk {junk}`)

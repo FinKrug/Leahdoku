@@ -3,20 +3,20 @@
 -- turns whatever arrives into a small, valid shape (or nil).
 --
 -- current (the round in progress, for resume):
---   { day = "2026-12-25", index = 1..6, answers = { string }, startedAt = unix, time = seconds }
---   `index` is the prompt being answered (6 = all answered, not yet submitted); `answers` holds
+--   { day = "2026-12-25", index = 1..11, answers = { string }, startedAt = unix, time = seconds }
+--   `index` is the prompt being answered (one past the last = all answered, not yet submitted); `answers` holds
 --   the index - 1 answers given so far. `startedAt` is when the current prompt's 25 s began
 --   (0 = not shown yet). `time` is the seconds used on earlier prompts.
 --
 -- extra (kept in the player's own save, newest MAX_ROUNDS days):
---   { rounds = { [day] = { answers = { string x5 }, vetoes = { int }, submittedAt = unix,
---                          prompts = { string x5 }? } } }
---   `vetoes` are indexes (1..5) of the PARTNER's answers this player vetoed for that day.
+--   { rounds = { [day] = { answers = { string x10 }, vetoes = { int }, submittedAt = unix,
+--                          prompts = { string x10 }? } } }
+--   `vetoes` are indexes (1..10) of the PARTNER's answers this player vetoed for that day.
 --
 -- public (what the partner may see; only fully submitted rounds, newest PUBLIC_ROUNDS):
 --   { rounds = { [day] = { answers, vetoes, submittedAt, prompts?, matched? } } }
 --   `matched` is added by the server (SameBrainServer) once both have played that day: the
---   prompts (1..5) where both answers mean the same thing. It's never stored in a save.
+--   prompts (1..10) where both answers mean the same thing. It's never stored in a save.
 
 local SameBrainLogic = require(script.Parent.SameBrainLogic)
 
@@ -28,7 +28,6 @@ SameBrainSave.MAX_PROMPT_CHARS = 60
 SameBrainSave.MAX_BYTES = 12000 -- text kept in one rounds table (GameSaves' blob cap is 16000)
 local MAX_SCAN = 400 -- keys looked at in one table before giving up on the rest
 local MAX_TIME = 4102444800
-local PER_DAY = SameBrainLogic.PER_DAY
 
 export type Round = {
 	answers: { string },
@@ -59,8 +58,8 @@ local function cleanAnswers(raw: any, count: number): { string }
 	return out
 end
 
--- A sorted list of prompt indexes (1..5) without repeats: vetoes, matches.
-local function cleanIndexes(raw: any): { number }
+-- A sorted list of prompt indexes (1..count) without repeats: vetoes, matches.
+local function cleanIndexes(raw: any, count: number): { number }
 	local out: { number } = {}
 	if type(raw) ~= "table" then
 		return out
@@ -72,7 +71,7 @@ local function cleanIndexes(raw: any): { number }
 		if scanned > MAX_SCAN then
 			break
 		end
-		if isInt(v, 1, PER_DAY) and not seen[v] then
+		if isInt(v, 1, count) and not seen[v] then
 			seen[v] = true
 			table.insert(out, v)
 		end
@@ -81,12 +80,12 @@ local function cleanIndexes(raw: any): { number }
 	return out
 end
 
-local function cleanPrompts(raw: any): { string }?
+local function cleanPrompts(raw: any, count: number): { string }?
 	if type(raw) ~= "table" then
 		return nil
 	end
 	local out: { string } = {}
-	for i = 1, PER_DAY do
+	for i = 1, count do
 		local p = raw[i]
 		if type(p) ~= "string" then
 			return nil
@@ -103,16 +102,16 @@ local function cleanPrompts(raw: any): { string }?
 	return out
 end
 
--- One round, or nil if unusable.
-function SameBrainSave.sanitizeRound(raw: any): Round?
+-- One round with `count` prompts (SameBrainLogic.countFor its day), or nil if unusable.
+function SameBrainSave.sanitizeRound(raw: any, count: number): Round?
 	if type(raw) ~= "table" or type(raw.answers) ~= "table" then
 		return nil
 	end
 	return {
-		answers = cleanAnswers(raw.answers, PER_DAY),
-		vetoes = cleanIndexes(raw.vetoes),
+		answers = cleanAnswers(raw.answers, count),
+		vetoes = cleanIndexes(raw.vetoes, count),
 		submittedAt = if isInt(raw.submittedAt, 0, MAX_TIME) then raw.submittedAt else 0,
-		prompts = cleanPrompts(raw.prompts),
+		prompts = cleanPrompts(raw.prompts, count),
 	}
 end
 
@@ -132,7 +131,7 @@ local function cleanRounds(raw: any, limit: number, submittedOnly: boolean): { [
 			break
 		end
 		if SameBrainLogic.isDayKey(k) then
-			local round = SameBrainSave.sanitizeRound(v)
+			local round = SameBrainSave.sanitizeRound(v, SameBrainLogic.countFor(k))
 			if round and (not submittedOnly or round.submittedAt > 0) then
 				cleaned[k] = round
 				table.insert(keys, k)
@@ -173,7 +172,7 @@ function SameBrainSave.sanitizeCurrent(raw: any): Current?
 	if type(raw) ~= "table" or not SameBrainLogic.isDayKey(raw.day) then
 		return nil
 	end
-	if not isInt(raw.index, 1, PER_DAY + 1) then
+	if not isInt(raw.index, 1, SameBrainLogic.countFor(raw.day) + 1) then
 		return nil
 	end
 	local index: number = raw.index
@@ -210,7 +209,7 @@ function SameBrainSave.sanitizePublic(raw: any): Extra
 	for day, round in rounds do
 		local matched = raw.rounds[day].matched
 		if type(matched) == "table" then
-			round.matched = cleanIndexes(matched)
+			round.matched = cleanIndexes(matched, SameBrainLogic.countFor(day))
 		end
 	end
 	return { rounds = rounds }
@@ -219,9 +218,9 @@ end
 -- A copy of `extra` (any shape) with `round` stored for `day`, trimmed to MAX_ROUNDS.
 function SameBrainSave.withRound(extra: any, day: string, round: any): Extra
 	local base = SameBrainSave.sanitizeExtra(extra) or { rounds = {} }
-	local clean = SameBrainSave.sanitizeRound(round)
-	if clean and SameBrainLogic.isDayKey(day) then
-		base.rounds[day] = clean
+	if SameBrainLogic.isDayKey(day) then
+		base.rounds[day] = SameBrainSave.sanitizeRound(round, SameBrainLogic.countFor(day))
+			or base.rounds[day]
 	end
 	return { rounds = cleanRounds(base.rounds, SameBrainSave.MAX_ROUNDS, false) }
 end
@@ -231,7 +230,7 @@ function SameBrainSave.withVetoes(extra: any, day: string, vetoes: any): Extra
 	local base = SameBrainSave.sanitizeExtra(extra) or { rounds = {} }
 	local round = base.rounds[day]
 	if round then
-		round.vetoes = cleanIndexes(vetoes)
+		round.vetoes = cleanIndexes(vetoes, SameBrainLogic.countFor(day))
 	end
 	return base
 end

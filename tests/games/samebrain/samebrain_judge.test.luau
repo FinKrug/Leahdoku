@@ -60,6 +60,7 @@ local store = {
 Judge._generator = generator
 Judge._store = store
 Judge._warn = function() end
+Judge._sequential = true
 
 local function reset()
 	Judge._reset()
@@ -118,6 +119,20 @@ do
 	reset()
 	eq(list(Judge.matches(DAY, LEAH, FINLEY, P, A, A)), "1,2,3,5", "identical rounds")
 	eq(#asked, 0, "nothing to ask")
+end
+
+-- A ten-prompt round: indexes past 5 are judged too.
+do
+	reset()
+	local ta, tb = {}, {}
+	for i = 1, 10 do
+		ta[i], tb[i] = "left" .. string.rep("q", i), "right" .. string.rep("z", i)
+	end
+	answer = "1: NO\n2: NO\n3: NO\n4: NO\n5: NO\n6: NO\n7: YES\n8: NO\n9: NO\n10: YES"
+	eq(list(Judge.matches("2026-12-29", LEAH, FINLEY, nil, ta, tb)), "7,10", "ten prompts judged")
+	Judge._reset()
+	eq(list(Judge.matches("2026-12-29", LEAH, FINLEY, nil, ta, tb)), "7,10", "and saved")
+	eq(#asked, 1, "asked once")
 end
 
 -- Trouble --------------------------------------------------------------------------------------

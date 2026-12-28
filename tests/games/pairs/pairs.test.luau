@@ -266,6 +266,25 @@ do
 	check(s:isComplete(1), "undo keeps A")
 	eq(#s.lines[3], 0, "undo removes C's line")
 
+	-- A line can't break itself either.
+	s = PairsRules.new(p)
+	s:press(1)
+	for _, cell in { 2, 3, 7, 6 } do
+		eq(s:step(cell).kind, "extend", `A loops to {cell}`)
+	end
+	r = s:step(2)
+	eq(r.kind, "blocked", "A can't cross itself")
+	eq(#s.lines[1], 5, "A keeps its whole line")
+	eq(s:step(7).kind, "retract", "backing up still works")
+	eq(s:step(2).kind, "retract", "also when the finger cuts a corner")
+	eq(#s.lines[1], 2, "backed up to 2")
+	s = PairsRules.new(p)
+	s:press(1)
+	for _, cell in { 2, 3, 4, 8 } do
+		s:step(cell)
+	end
+	s:release()
+
 	-- Pressing a line's middle cuts it there and keeps drawing it; tapping a sticker clears.
 	r = s:press(3)
 	eq(r.kind, "resume", "press on a line resumes it")
